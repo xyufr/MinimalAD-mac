@@ -1,0 +1,118 @@
+import AppKit
+import MinimalADCore
+
+/// Owns the global hotkey, active multi-display capture overlays, and pinned floating screenshot windows.
+@MainActor
+final class ScreenshotManager {
+    private let store: AppStore
+    private let hotkeyManager = GlobalHotkeyManager()
+    private var activeOverlays: [ScreenshotOverlayController] = []
+    private var pinnedWindows: [PinnedImageWindowController] = []
+    private var isCapturing: Bool = false
+
+    init(store: AppStore) {
+        self.store = store
+        hotkeyManager.onHotkeyPressed = { [weak self] in
+            self?.startCapture(delayMs: 0)
+        }
+        registerHotkey(store.config.screenshotHotkey)
+    }
+
+    @discardableResult
+    func registerHotkey(_ hotkey: ScreenshotHotkeyConfig) -> Bool {
+        let ok = hotkeyManager.register(hotkey)
+        store.hotkeyRegistered = ok
+        return ok
+    }
+
+    func pauseHotkeyForRecording() {
+        hotkeyManager.unregister()
+    }
+
+    func resumeHotkeyAfterRecording() {
+        _ = registerHotkey(store.config.screenshotHotkey)
+    }
+
+    func startCapture(delayMs: UInt64 = 120) {
+        guard !isCapturing && activeOverlays.isEmpty else { return }
+        isCapturing = true
+
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { self.isCapturing = false }
+
+            if delayMs > 0 {
+                try? await Task.sleep(nanoseconds: delayMs * 1_000_000)
+            }
+
+            do {
+                let displays = try await ScreenCaptureService.captureAllDisplays()
+                let mouseLoc = NSEvent.mouseLocation
+                var controllers: [ScreenshotOverlayController] = []
+
+                for display in displays {
+                    let ctrl = ScreenshotOverlayController(display: display, lang: self.store.config.language)
+                    ctrl.onSelectionStarted = { [weak self] activeCtrl in
+                        guard let self else { return }
+                        for other in self.activeOverlays where other !== activeCtrl {
+                            other.clearSelection()
+                        }
+                    }
+                    ctrl.onPinRequested = { [weak self] cgImage, screenRect in
+                        self?.pinImage(cgImage, at: screenRect)
+                    }
+                    ctrl.onDismissAll = { [weak self] in
+                        self?.dismissAllOverlays()
+                    }
+                    controllers.append(ctrl)
+                }
+
+                self.activeOverlays = controllers
+                NSApp.activate(ignoringOtherApps: true)
+                for ctrl in controllers {
+                    let isCursorScreen = ctrl.display.screen.frame.contains(mouseLoc)
+                    ctrl.show(makeKey: isCursorScreen || controllers.count == 1)
+                }
+            } catch ScreenCaptureError.permissionDenied {
+                self.showPermissionAlert()
+            } catch {
+                self.store.statusMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func dismissAllOverlays() {
+        let overlays = activeOverlays
+        activeOverlays.removeAll()
+        for overlay in overlays {
+            overlay.close()
+        }
+    }
+
+    private func pinImage(_ cgImage: CGImage, at screenRect: NSRect) {
+        let controller = PinnedImageWindowController(
+            image: cgImage,
+            screenRect: screenRect,
+            langProvider: { [weak self] in self?.store.config.language ?? .zhCN }
+        )
+        pinnedWindows.append(controller)
+        controller.onClosed = { [weak self, weak controller] in
+            guard let self, let controller else { return }
+            self.pinnedWindows.removeAll { $0 === controller }
+        }
+        controller.show()
+    }
+
+    private func showPermissionAlert() {
+        let alert = NSAlert()
+        alert.messageText = store.t("ShotPermAlertTitle")
+        alert.informativeText = store.t("ShotPermAlertMsg")
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: store.t("ShotPermOpenSettings"))
+        alert.addButton(withTitle: store.t("ShotClose"))
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn {
+            ScreenCaptureService.openPrivacySettings()
+        }
+    }
+}

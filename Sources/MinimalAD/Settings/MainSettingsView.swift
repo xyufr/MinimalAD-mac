@@ -1,0 +1,836 @@
+import SwiftUI
+import AppKit
+import MinimalADCore
+
+struct MainSettingsView: View {
+    @ObservedObject var store: AppStore
+    @Binding var selectedTab: Int
+    let onPauseHotkey: () -> Void
+    let onResumeHotkey: () -> Void
+
+    @State private var hotkeyFeedback: String = ""
+    @State private var hotkeyFeedbackIsError: Bool = false
+    @State private var hasScreenPermission: Bool = ScreenCaptureService.hasPermission()
+
+    var body: some View {
+        let pal = store.palette
+
+        VStack(spacing: 0) {
+            // Header
+            headerBar(pal: pal)
+
+            // Tab Strip
+            HStack(spacing: 6) {
+                tabButton(index: 0, title: store.t("TabPerfMonitor"), icon: "gauge.with.dots.needle.33percent", pal: pal)
+                tabButton(index: 1, title: store.t("TabScreenshot"), icon: "camera.viewfinder", pal: pal)
+                Spacer()
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(pal.bgPrimary)
+
+            Divider().overlay(pal.borderSubtle)
+
+            // Content
+            ScrollView(.vertical, showsIndicators: true) {
+                VStack(spacing: 12) {
+                    if selectedTab == 0 {
+                        performanceSettingsTab(pal: pal)
+                    } else {
+                        screenshotSettingsTab(pal: pal)
+                    }
+                }
+                .padding(16)
+            }
+            .background(pal.bgPrimary)
+
+            Divider().overlay(pal.borderSubtle)
+
+            // Footer
+            HStack {
+                Text(store.statusMessage.isEmpty ? store.t("FooterReady") : store.statusMessage)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(pal.textSecondary)
+                    .lineLimit(1)
+                Spacer()
+                if let snap = store.latestSnapshot {
+                    Text(String(format: "CPU %.0f%% • RAM %.0f%% • MinimalAD %.1f MB", snap.cpuPercent, snap.ramPercent, snap.appMemoryMb))
+                        .font(.system(size: 11).monospacedDigit())
+                        .foregroundStyle(pal.textMuted)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(pal.bgCard)
+        }
+        .frame(minWidth: 740, minHeight: 580)
+        .background(pal.bgPrimary)
+        .preferredColorScheme(pal.isDark ? .dark : .light)
+        .onAppear {
+            hasScreenPermission = ScreenCaptureService.hasPermission()
+        }
+    }
+
+    // MARK: - Header
+
+    private func headerBar(pal: ThemePalette) -> some View {
+        HStack(spacing: 10) {
+            appLogoBadge(pal: pal)
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text("MinimalAD")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(pal.textPrimary)
+                Text(store.t("HeaderSubtitle"))
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(pal.textSecondary)
+            }
+
+            Spacer()
+
+            // Quick Screenshot button
+            Button {
+                store.onRequestScreenshot?()
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "camera.viewfinder")
+                    Text("\(store.t("BtnScreenshot")) (\(store.config.screenshotHotkey.displayText))")
+                }
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(pal.onAccent)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(RoundedRectangle(cornerRadius: 7).fill(pal.accentPrimary))
+            }
+            .buttonStyle(.plain)
+
+            // Open Detail Panel button
+            Button {
+                store.onRequestToggleFlyout?()
+            } label: {
+                Text(store.t("PerfBtnOpenPanel"))
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(pal.secondaryButtonFg)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(RoundedRectangle(cornerRadius: 7).fill(pal.secondaryButtonBg))
+            }
+            .buttonStyle(.plain)
+
+            // Language toggle
+            Button {
+                store.updateConfig {
+                    $0.language = $0.language == .zhCN ? .enUS : .zhCN
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "globe")
+                    Text(store.config.language == .zhCN ? "中文" : "EN")
+                }
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(pal.textPrimary)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 6)
+                .background(RoundedRectangle(cornerRadius: 7).fill(pal.bgPrimary))
+                .overlay(RoundedRectangle(cornerRadius: 7).stroke(pal.borderSubtle, lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+
+            // Theme Picker (Light / Sunny / Dark)
+            Menu {
+                ForEach(AppTheme.allCases, id: \.self) { theme in
+                    Button {
+                        store.updateConfig { $0.theme = theme }
+                    } label: {
+                        HStack {
+                            Text(themeTitle(theme))
+                            if store.config.theme == theme {
+                                Image(systemName: "checkmark")
+                            }
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "paintpalette")
+                    Text(themeTitle(store.config.theme))
+                }
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(pal.textPrimary)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 6)
+                .background(RoundedRectangle(cornerRadius: 7).fill(pal.bgPrimary))
+                .overlay(RoundedRectangle(cornerRadius: 7).stroke(pal.borderSubtle, lineWidth: 1))
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(pal.bgCard)
+    }
+
+    private func tabButton(index: Int, title: String, icon: String, pal: ThemePalette) -> some View {
+        let active = selectedTab == index
+        return Button {
+            selectedTab = index
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: icon)
+                Text(title)
+            }
+            .font(.system(size: 12.5, weight: active ? .semibold : .medium))
+            .foregroundStyle(active ? pal.selectedFg : pal.textSecondary)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(RoundedRectangle(cornerRadius: 7).fill(active ? pal.selectedBg : Color.clear))
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Tab 1: Performance Monitor Settings
+
+    @ViewBuilder
+    private func performanceSettingsTab(pal: ThemePalette) -> some View {
+        let perf = store.config.performance
+
+        // Overview & General Options
+        settingsCard(pal: pal) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(store.t("PerfSetTitle"))
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(pal.textPrimary)
+                Text(store.t("PerfSetDesc"))
+                    .font(.system(size: 12))
+                    .foregroundStyle(pal.textSecondary)
+
+                HStack(spacing: 20) {
+                    Toggle(store.t("PerfSetEnable"), isOn: Binding(
+                        get: { perf.enabled },
+                        set: { v in store.updateConfig { $0.performance.enabled = v } }
+                    ))
+                    .toggleStyle(.checkbox)
+
+                    Toggle(store.t("PerfSetAutoStart"), isOn: Binding(
+                        get: { perf.launchAtLogin },
+                        set: { v in store.updateConfig { $0.performance.launchAtLogin = v } }
+                    ))
+                    .toggleStyle(.checkbox)
+                }
+                .foregroundStyle(pal.textPrimary)
+
+                Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 10) {
+                    GridRow {
+                        Text(store.t("PerfSetPlacementLabel"))
+                            .foregroundStyle(pal.textSecondary)
+                        Picker("", selection: Binding(
+                            get: { perf.placementMode },
+                            set: { v in store.updateConfig { $0.performance.placementMode = v } }
+                        )) {
+                            Text(store.t("PerfPlaceMenuBar")).tag(BarPlacementMode.menuBar)
+                            Text(store.t("PerfPlaceFloating")).tag(BarPlacementMode.floatingDocked)
+                            Text(store.t("PerfPlaceIconOnly")).tag(BarPlacementMode.iconOnly)
+                        }
+                        .labelsHidden()
+                        .frame(width: 180)
+
+                        Text(store.t("PerfSetDisplayModeLabel"))
+                            .foregroundStyle(pal.textSecondary)
+                        Picker("", selection: Binding(
+                            get: { perf.displayMode },
+                            set: { v in store.updateConfig { $0.performance.displayMode = v } }
+                        )) {
+                            Text("Compact").tag(BarDisplayMode.compact)
+                            Text("Standard (Bars)").tag(BarDisplayMode.standard)
+                            Text("Graph (Sparkline)").tag(BarDisplayMode.graph)
+                        }
+                        .labelsHidden()
+                        .frame(width: 170)
+                    }
+
+                    GridRow {
+                        Text(store.t("PerfSetIntervalLabel"))
+                            .foregroundStyle(pal.textSecondary)
+                        Picker("", selection: Binding(
+                            get: { perf.refreshIntervalMs },
+                            set: { v in store.updateConfig { $0.performance.refreshIntervalMs = v } }
+                        )) {
+                            Text("500 ms").tag(500)
+                            Text("1000 ms").tag(1000)
+                            Text("2000 ms").tag(2000)
+                            Text("5000 ms").tag(5000)
+                        }
+                        .labelsHidden()
+                        .frame(width: 180)
+
+                        Text(store.t("PerfSetThemeLabel"))
+                            .foregroundStyle(pal.textSecondary)
+                        Picker("", selection: Binding(
+                            get: { perf.themeMode },
+                            set: { v in store.updateConfig { $0.performance.themeMode = v } }
+                        )) {
+                            Text(store.t("PerfThemeAuto")).tag(PerfThemeMode.auto)
+                            Text(store.t("ThemeLight")).tag(PerfThemeMode.light)
+                            Text(store.t("ThemeDark")).tag(PerfThemeMode.dark)
+                        }
+                        .labelsHidden()
+                        .frame(width: 170)
+                    }
+
+                    GridRow {
+                        Text(store.t("PerfSetRetentionLabel"))
+                            .foregroundStyle(pal.textSecondary)
+                        Picker("", selection: Binding(
+                            get: { perf.historyRetentionHours },
+                            set: { v in store.updateConfig { $0.performance.historyRetentionHours = v } }
+                        )) {
+                            Text("1h").tag(1)
+                            Text("6h").tag(6)
+                            Text("12h").tag(12)
+                            Text("24h").tag(24)
+                        }
+                        .labelsHidden()
+                        .frame(width: 180)
+                    }
+                }
+                .font(.system(size: 12))
+            }
+        }
+
+        // Visible Metrics & Display Order + Style/Colors Side by Side
+        HStack(alignment: .top, spacing: 12) {
+            settingsCard(pal: pal) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(store.t("PerfSetMetricsTitle"))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(pal.textPrimary)
+                    Text(store.t("PerfSetMetricsHint"))
+                        .font(.system(size: 11))
+                        .foregroundStyle(pal.textSecondary)
+
+                    VStack(spacing: 4) {
+                        ForEach(Array(perf.metricOrder.enumerated()), id: \.element) { idx, kind in
+                            let isEnabled = perf.enabledMetrics.contains(kind)
+                            HStack(spacing: 8) {
+                                Toggle(metricLabel(kind), isOn: Binding(
+                                    get: { isEnabled },
+                                    set: { checked in
+                                        store.updateConfig { cfg in
+                                            if checked {
+                                                if !cfg.performance.enabledMetrics.contains(kind) {
+                                                    cfg.performance.enabledMetrics.append(kind)
+                                                }
+                                            } else {
+                                                cfg.performance.enabledMetrics.removeAll { $0 == kind }
+                                            }
+                                        }
+                                    }
+                                ))
+                                .toggleStyle(.checkbox)
+                                .foregroundStyle(pal.textPrimary)
+
+                                Spacer()
+
+                                Button {
+                                    moveMetric(at: idx, delta: -1)
+                                } label: {
+                                    Image(systemName: "chevron.up")
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .frame(width: 22, height: 20)
+                                        .background(RoundedRectangle(cornerRadius: 4).fill(pal.secondaryButtonBg))
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(idx == 0)
+
+                                Button {
+                                    moveMetric(at: idx, delta: 1)
+                                } label: {
+                                    Image(systemName: "chevron.down")
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .frame(width: 22, height: 20)
+                                        .background(RoundedRectangle(cornerRadius: 4).fill(pal.secondaryButtonBg))
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(idx == perf.metricOrder.count - 1)
+                            }
+                            .padding(.vertical, 3)
+                            .padding(.horizontal, 6)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(pal.bgPrimary))
+                        }
+                    }
+                }
+            }
+
+            settingsCard(pal: pal) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(store.t("PerfSetStyleTitle"))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(pal.textPrimary)
+
+                    HStack {
+                        Text("\(store.t("PerfSetFontSizeLabel")) \(Int(perf.fontSize)) pt")
+                            .font(.system(size: 12))
+                            .foregroundStyle(pal.textSecondary)
+                            .frame(width: 110, alignment: .leading)
+                        Slider(value: Binding(
+                            get: { perf.fontSize },
+                            set: { v in store.updateConfig { $0.performance.fontSize = round(v) } }
+                        ), in: 8...16, step: 1)
+                    }
+
+                    HStack {
+                        Text("\(store.t("PerfSetSpacingLabel")) \(perf.itemSpacing) pt")
+                            .font(.system(size: 12))
+                            .foregroundStyle(pal.textSecondary)
+                            .frame(width: 110, alignment: .leading)
+                        Slider(value: Binding(
+                            get: { Double(perf.itemSpacing) },
+                            set: { v in store.updateConfig { $0.performance.itemSpacing = Int(round(v)) } }
+                        ), in: 2...24, step: 1)
+                    }
+
+                    Divider().overlay(pal.borderSubtle)
+
+                    colorRow(label: store.t("PerfSetColorLow"), hex: perf.colorLow, pal: pal) { hex in
+                        store.updateConfig { $0.performance.colorLow = hex }
+                    }
+                    colorRow(label: store.t("PerfSetColorMed"), hex: perf.colorMedium, pal: pal) { hex in
+                        store.updateConfig { $0.performance.colorMedium = hex }
+                    }
+                    colorRow(label: store.t("PerfSetColorHigh"), hex: perf.colorHigh, pal: pal) { hex in
+                        store.updateConfig { $0.performance.colorHigh = hex }
+                    }
+                    colorRow(label: store.t("PerfSetColorCrit"), hex: perf.colorCritical, pal: pal) { hex in
+                        store.updateConfig { $0.performance.colorCritical = hex }
+                    }
+                }
+            }
+        }
+
+        // High-CPU Spike Alert Card
+        settingsCard(pal: pal) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text(store.t("PerfSetAlertTitle"))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(pal.textPrimary)
+                    Spacer()
+                    if !store.spikeIncidents.isEmpty {
+                        Button(store.t("PerfBtnClearSpikes")) {
+                            store.clearSpikeLog()
+                        }
+                        .font(.system(size: 11.5))
+                        .buttonStyle(.plain)
+                        .foregroundStyle(pal.accentText)
+                    }
+                }
+
+                Toggle(store.t("PerfSetAlertEnable"), isOn: Binding(
+                    get: { perf.cpuAlertEnabled },
+                    set: { v in store.updateConfig { $0.performance.cpuAlertEnabled = v } }
+                ))
+                .toggleStyle(.checkbox)
+                .foregroundStyle(pal.textPrimary)
+
+                HStack(spacing: 16) {
+                    HStack(spacing: 6) {
+                        Text(store.t("PerfSetThresholdLabel"))
+                            .font(.system(size: 12))
+                            .foregroundStyle(pal.textSecondary)
+                        Stepper(
+                            "\(Int(perf.cpuAlertThreshold))%",
+                            value: Binding(
+                                get: { perf.cpuAlertThreshold },
+                                set: { v in store.updateConfig { $0.performance.cpuAlertThreshold = v } }
+                            ),
+                            in: 20...100,
+                            step: 5
+                        )
+                        .font(.system(size: 12).monospacedDigit())
+                    }
+
+                    HStack(spacing: 6) {
+                        Text(store.t("PerfSetDurationLabel"))
+                            .font(.system(size: 12))
+                            .foregroundStyle(pal.textSecondary)
+                        Stepper(
+                            "\(perf.cpuAlertDurationSeconds)s",
+                            value: Binding(
+                                get: { perf.cpuAlertDurationSeconds },
+                                set: { v in store.updateConfig { $0.performance.cpuAlertDurationSeconds = v } }
+                            ),
+                            in: 3...120,
+                            step: 1
+                        )
+                        .font(.system(size: 12).monospacedDigit())
+                    }
+                }
+                .foregroundStyle(pal.textPrimary)
+
+                if !store.spikeIncidents.isEmpty {
+                    VStack(spacing: 4) {
+                        ForEach(store.spikeIncidents.prefix(5)) { inc in
+                            HStack {
+                                Text(formatTime(inc.startedUtc))
+                                    .frame(width: 68, alignment: .leading)
+                                Text(String(format: "%.0fs", inc.durationSeconds))
+                                    .frame(width: 44, alignment: .trailing)
+                                Text(String(format: "%.1f%%", inc.peakCpuPercent))
+                                    .frame(width: 54, alignment: .trailing)
+                                    .foregroundStyle(Color(hex: perf.colorCritical))
+                                Text(inc.correlatedDevProcesses.isEmpty ? inc.topProcesses.prefix(3).joined(separator: ", ") : inc.correlatedDevProcesses.joined(separator: ", "))
+                                    .lineLimit(1)
+                                    .foregroundStyle(pal.textSecondary)
+                                Spacer()
+                            }
+                            .font(.system(size: 11.5).monospacedDigit())
+                            .foregroundStyle(pal.textPrimary)
+                            .padding(.vertical, 3)
+                            .padding(.horizontal, 6)
+                            .background(RoundedRectangle(cornerRadius: 5).fill(pal.bgPrimary))
+                        }
+                    }
+                }
+            }
+        }
+
+        // Bottom Actions
+        HStack(spacing: 10) {
+            Button {
+                store.exportHistoryCsv()
+            } label: {
+                Text(store.t("PerfBtnExportCsv"))
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(pal.secondaryButtonFg)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(RoundedRectangle(cornerRadius: 7).fill(pal.secondaryButtonBg))
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                store.restorePerformanceDefaults()
+            } label: {
+                Text(store.t("PerfBtnRestoreDefault"))
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(pal.secondaryButtonFg)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(RoundedRectangle(cornerRadius: 7).fill(pal.secondaryButtonBg))
+            }
+            .buttonStyle(.plain)
+
+            Spacer()
+
+            Button {
+                store.openActivityMonitor()
+            } label: {
+                Text(store.t("PerfBtnActivityMonitor"))
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(pal.secondaryButtonFg)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(RoundedRectangle(cornerRadius: 7).fill(pal.secondaryButtonBg))
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    // MARK: - Tab 2: Screenshot Settings
+
+    @ViewBuilder
+    private func screenshotSettingsTab(pal: ThemePalette) -> some View {
+        // Hotkey Configuration Card
+        settingsCard(pal: pal) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text(store.t("ShotHotkeyLabel"))
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(pal.textPrimary)
+                    Spacer()
+                    Text(store.hotkeyRegistered ? store.t("ShotHotkeyActive") : store.t("ShotHotkeyInUse"))
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(store.hotkeyRegistered ? pal.badgeOkFg : pal.badgeWarnFg)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(store.hotkeyRegistered ? pal.badgeOkBg : pal.badgeWarnBg))
+                }
+
+                Text(store.t("ShotHotkeyHint"))
+                    .font(.system(size: 12))
+                    .foregroundStyle(pal.textSecondary)
+
+                HStack(spacing: 10) {
+                    HotkeyRecorderView(
+                        currentHotkey: store.config.screenshotHotkey,
+                        placeholderText: store.t("ShotHotkeyClickToRecord"),
+                        onRecordingChanged: { recording in
+                            if recording {
+                                onPauseHotkey()
+                            } else {
+                                onResumeHotkey()
+                            }
+                        },
+                        onHotkeyCaptured: { candidate in
+                            if !candidate.isAllowed {
+                                hotkeyFeedback = store.t("ShotHotkeyNotAllowed")
+                                hotkeyFeedbackIsError = true
+                                onResumeHotkey()
+                            } else if !store.applyHotkey(candidate) {
+                                hotkeyFeedback = store.t("ShotHotkeyInUse")
+                                hotkeyFeedbackIsError = true
+                                onResumeHotkey()
+                            } else {
+                                hotkeyFeedback = "\(store.t("ShotHotkeyActive")): \(candidate.displayText)"
+                                hotkeyFeedbackIsError = false
+                            }
+                        }
+                    )
+                    .frame(width: 170, height: 32)
+
+                    Button {
+                        if store.applyHotkey(.default) {
+                            hotkeyFeedback = ""
+                            hotkeyFeedbackIsError = false
+                        } else {
+                            hotkeyFeedback = store.t("ShotHotkeyInUse")
+                            hotkeyFeedbackIsError = true
+                        }
+                    } label: {
+                        Text(store.t("ShotHotkeyDefault"))
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(pal.secondaryButtonFg)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(pal.secondaryButtonBg))
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        if store.applyHotkey(.f1Preset) {
+                            hotkeyFeedback = ""
+                            hotkeyFeedbackIsError = false
+                        } else {
+                            hotkeyFeedback = store.t("ShotHotkeyInUse")
+                            hotkeyFeedbackIsError = true
+                        }
+                    } label: {
+                        Text(store.t("ShotHotkeyF1"))
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(pal.secondaryButtonFg)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(pal.secondaryButtonBg))
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                if !hotkeyFeedback.isEmpty {
+                    Text(hotkeyFeedback)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(hotkeyFeedbackIsError ? Color(hex: store.config.performance.colorCritical) : pal.badgeOkFg)
+                }
+            }
+        }
+
+        // Screen Recording Permission Card
+        settingsCard(pal: pal) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text(store.t("ShotPermTitle"))
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(pal.textPrimary)
+                    Spacer()
+                    Text(hasScreenPermission ? store.t("ShotPermGranted") : store.t("ShotPermDenied"))
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(hasScreenPermission ? pal.badgeOkFg : pal.badgeWarnFg)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(hasScreenPermission ? pal.badgeOkBg : pal.badgeWarnBg))
+                }
+
+                HStack(spacing: 10) {
+                    if !hasScreenPermission {
+                        Button {
+                            _ = ScreenCaptureService.requestPermission()
+                            hasScreenPermission = ScreenCaptureService.hasPermission()
+                        } label: {
+                            Text(store.t("ShotPermRequest"))
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(pal.onAccent)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(RoundedRectangle(cornerRadius: 6).fill(pal.accentPrimary))
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    Button {
+                        ScreenCaptureService.openPrivacySettings()
+                    } label: {
+                        Text(store.t("ShotPermOpenSettings"))
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(pal.secondaryButtonFg)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(pal.secondaryButtonBg))
+                    }
+                    .buttonStyle(.plain)
+
+                    Spacer()
+
+                    Button {
+                        hasScreenPermission = ScreenCaptureService.hasPermission()
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 12))
+                            .foregroundStyle(pal.textSecondary)
+                            .padding(6)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(pal.bgPrimary))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+
+        // Annotation Tools Overview Card
+        settingsCard(pal: pal) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(store.t("ShotSettingsTitle"))
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(pal.textPrimary)
+
+                Text(store.t("ShotFeaturesSummary"))
+                    .font(.system(size: 12))
+                    .foregroundStyle(pal.textSecondary)
+
+                let toolList: [(String, String)] = [
+                    ("square.on.circle", store.t("ShotShape")),
+                    ("arrow.up.right", store.t("ShotLine")),
+                    ("pencil.tip", store.t("ShotPencil")),
+                    ("highlighter", store.t("ShotMarker")),
+                    ("checkerboard.rectangle", store.t("ShotMosaic")),
+                    ("textformat", store.t("ShotText")),
+                    ("eraser", store.t("ShotEraser")),
+                    ("eyedropper", store.t("ShotPicker")),
+                    ("pin.fill", store.t("ShotPin"))
+                ]
+
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                    ForEach(toolList, id: \.1) { symbol, label in
+                        HStack(spacing: 6) {
+                            Image(systemName: symbol)
+                                .foregroundStyle(pal.accentPrimary)
+                                .frame(width: 18)
+                            Text(label)
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(pal.textPrimary)
+                                .lineLimit(1)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 6)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(pal.bgPrimary))
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Helpers
+
+    @ViewBuilder
+    private func appLogoBadge(pal: ThemePalette) -> some View {
+        if let logoURL = Bundle.main.url(forResource: "AppLogo", withExtension: "png"),
+           let nsImg = NSImage(contentsOf: logoURL) {
+            Image(nsImage: nsImg)
+                .resizable()
+                .interpolation(.high)
+                .aspectRatio(contentMode: .fit)
+                .frame(width: 36, height: 36)
+        } else if let appIcon = NSApp.applicationIconImage, appIcon.size.width > 0 {
+            Image(nsImage: appIcon)
+                .resizable()
+                .interpolation(.high)
+                .aspectRatio(contentMode: .fit)
+                .frame(width: 36, height: 36)
+        } else {
+            Image(systemName: "gauge.with.dots.needle.67percent")
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundStyle(pal.accentPrimary)
+                .frame(width: 36, height: 36)
+                .background(RoundedRectangle(cornerRadius: 8).fill(pal.selectedBg))
+        }
+    }
+
+    @ViewBuilder
+    private func settingsCard<Content: View>(pal: ThemePalette, @ViewBuilder content: () -> Content) -> some View {
+        content()
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 10)
+                    .fill(pal.bgCard)
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(pal.borderSubtle, lineWidth: 1))
+            )
+    }
+
+    private func colorRow(label: String, hex: String, pal: ThemePalette, onChange: @escaping (String) -> Void) -> some View {
+        HStack {
+            Text(label)
+                .font(.system(size: 12))
+                .foregroundStyle(pal.textSecondary)
+            Spacer()
+            Text(hex)
+                .font(.system(size: 11).monospaced())
+                .foregroundStyle(pal.textMuted)
+            ColorPicker("", selection: Binding(
+                get: { Color(hex: hex) },
+                set: { newColor in
+                    if let ns = NSColor(newColor).usingColorSpace(.sRGB) {
+                        let r = Int(round(ns.redComponent * 255))
+                        let g = Int(round(ns.greenComponent * 255))
+                        let b = Int(round(ns.blueComponent * 255))
+                        onChange(String(format: "#%02X%02X%02X", r, g, b))
+                    }
+                }
+            ), supportsOpacity: false)
+            .labelsHidden()
+        }
+    }
+
+    private func moveMetric(at index: Int, delta: Int) {
+        let target = index + delta
+        let count = store.config.performance.metricOrder.count
+        guard target >= 0 && target < count else { return }
+        store.updateConfig { cfg in
+            let item = cfg.performance.metricOrder.remove(at: index)
+            cfg.performance.metricOrder.insert(item, at: target)
+        }
+    }
+
+    private func metricLabel(_ kind: PerfMetricKind) -> String {
+        switch kind {
+        case .cpu: return "CPU"
+        case .ram: return "RAM"
+        case .gpu: return "GPU"
+        case .ssd: return "SSD / Disk"
+        case .net: return "Network"
+        case .app: return "MinimalAD (App)"
+        }
+    }
+
+    private func themeTitle(_ theme: AppTheme) -> String {
+        switch theme {
+        case .light: return store.t("ThemeLight")
+        case .sunny: return store.t("ThemeSunny")
+        case .dark: return store.t("ThemeDark")
+        }
+    }
+
+    private func formatTime(_ date: Date) -> String {
+        let fmt = DateFormatter()
+        fmt.dateFormat = "HH:mm:ss"
+        return fmt.string(from: date)
+    }
+}
