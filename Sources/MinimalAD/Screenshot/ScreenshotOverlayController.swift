@@ -986,25 +986,25 @@ private final class ScreenshotCanvasView: NSView {
 
         stack.addArrangedSubview(makeSeparator())
 
-        let copyBtn = makeIconButton(symbol: "doc.on.doc", tooltip: L10n.text("ShotCopyHint", lang: lang))
-        copyBtn.target = self
-        copyBtn.action = #selector(onCopyClicked)
-        stack.addArrangedSubview(copyBtn)
-
-        let saveBtn = makeIconButton(symbol: "square.and.arrow.down", tooltip: L10n.text("ShotSaveHint", lang: lang))
-        saveBtn.target = self
-        saveBtn.action = #selector(onSaveClicked)
-        stack.addArrangedSubview(saveBtn)
+        let closeBtn = makeIconButton(symbol: "xmark", tooltip: L10n.text("ShotCloseHint", lang: lang))
+        closeBtn.target = self
+        closeBtn.action = #selector(onCloseClicked)
+        stack.addArrangedSubview(closeBtn)
 
         let pinBtn = makeIconButton(symbol: "pin.fill", tooltip: L10n.text("ShotPin", lang: lang))
         pinBtn.target = self
         pinBtn.action = #selector(onPinClicked)
         stack.addArrangedSubview(pinBtn)
 
-        let closeBtn = makeIconButton(symbol: "xmark", tooltip: L10n.text("ShotCloseHint", lang: lang))
-        closeBtn.target = self
-        closeBtn.action = #selector(onCloseClicked)
-        stack.addArrangedSubview(closeBtn)
+        let saveBtn = makeIconButton(symbol: "square.and.arrow.down", tooltip: L10n.text("ShotSaveHint", lang: lang))
+        saveBtn.target = self
+        saveBtn.action = #selector(onSaveClicked)
+        stack.addArrangedSubview(saveBtn)
+
+        let copyBtn = makeIconButton(symbol: "doc.on.doc", tooltip: L10n.text("ShotCopyHint", lang: lang))
+        copyBtn.target = self
+        copyBtn.action = #selector(onCopyClicked)
+        stack.addArrangedSubview(copyBtn)
 
         toolbarView.addSubview(stack)
         NSLayoutConstraint.activate([
