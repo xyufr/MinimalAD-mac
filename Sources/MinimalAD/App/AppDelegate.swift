@@ -114,4 +114,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             NSApp.setActivationPolicy(.accessory)
         }
     }
+
+    static func relaunchApp() {
+        let bundlePath = Bundle.main.bundleURL.path
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/bin/sh")
+        let escaped = bundlePath.replacingOccurrences(of: "'", with: "'\\''")
+        task.arguments = ["-c", "sleep 0.4; open -n '\(escaped)'"]
+        try? task.run()
+        NSApp.terminate(nil)
+    }
 }

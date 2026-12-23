@@ -130,7 +130,6 @@ enum ScreenCaptureService {
 
     static func captureAllDisplays() async throws -> [CapturedDisplay] {
         guard hasPermission() else {
-            _ = requestPermission()
             throw ScreenCaptureError.permissionDenied
         }
 

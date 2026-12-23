@@ -135,8 +135,9 @@ public enum L10n {
         "ShotPermDenied": "Required to capture desktop windows",
         "ShotPermOpenSettings": "Open Privacy Settings",
         "ShotPermRequest": "Request Permission",
+        "ShotPermRelaunch": "Relaunch MinimalAD",
         "ShotPermAlertTitle": "Screen Recording Permission Needed",
-        "ShotPermAlertMsg": "Please grant Screen Recording permission to MinimalAD in System Settings → Privacy & Security → Screen & System Audio Recording, then try again.",
+        "ShotPermAlertMsg": "1. Open System Settings → Privacy & Security → Screen & System Audio Recording and turn ON the toggle for MinimalAD.\n(If MinimalAD was rebuilt, select the old entry, click '−' to remove it, then add/enable it again.)\n\n2. Click \"Relaunch MinimalAD\" so macOS applies the granted permission.",
         "ShotFeaturesSummary": "Drag to select • Resize with 8 handles • Shift for square/circle/45° snap • Double-click or Enter to copy • Pin to float on top with scroll zoom."
     ]
 
@@ -259,8 +260,9 @@ public enum L10n {
         "ShotPermDenied": "需要授权以截取桌面画面",
         "ShotPermOpenSettings": "打开系统隐私设置",
         "ShotPermRequest": "请求授权",
-        "ShotPermAlertTitle": "需要屏幕录制权限",
-        "ShotPermAlertMsg": "请在「系统设置 → 隐私与安全性 → 录屏与系统录音」中允许 MinimalAD，然后重试。",
+        "ShotPermRelaunch": "重启 MinimalAD",
+        "ShotPermAlertTitle": "需要开启屏幕录制权限",
+        "ShotPermAlertMsg": "1. 请在「系统设置 → 隐私与安全性 → 录屏与系统录音」中将 MinimalAD 右侧开关打开。\n（如果重新构建过应用，请先选中旧条目点左下角「−」移除，再重新开启开关。）\n\n2. 开启后点击下方「重启 MinimalAD」，macOS 才会对当前进程生效。",
         "ShotFeaturesSummary": "拖动框选 • 8 个控制点调整 • Shift 绘制正方形/正圆/45° 吸附 • 双击或回车复制 • 钉图置顶并支持滚轮缩放。"
     ]
 }

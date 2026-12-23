@@ -82,8 +82,9 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
 </plist>
 EOF
 
-echo "==> Ad-hoc code signing $APP_BUNDLE..."
-codesign --force --deep --sign - "$APP_BUNDLE"
+SIGN_ID="${SIGN_IDENTITY:--}"
+echo "==> Code signing $APP_BUNDLE (identity: $SIGN_ID)..."
+codesign --force --deep --sign "$SIGN_ID" "$APP_BUNDLE"
 
 echo "==> Done! App bundle created at: $APP_BUNDLE"
 echo "    Launch with: open \"$APP_BUNDLE\""

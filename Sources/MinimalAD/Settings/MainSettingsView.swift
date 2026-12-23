@@ -677,6 +677,20 @@ struct MainSettingsView: View {
                     }
                     .buttonStyle(.plain)
 
+                    if !hasScreenPermission {
+                        Button {
+                            AppDelegate.relaunchApp()
+                        } label: {
+                            Text(store.t("ShotPermRelaunch"))
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(pal.secondaryButtonFg)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(RoundedRectangle(cornerRadius: 6).fill(pal.secondaryButtonBg))
+                        }
+                        .buttonStyle(.plain)
+                    }
+
                     Spacer()
 
                     Button {

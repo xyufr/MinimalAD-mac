@@ -9,6 +9,8 @@ final class ScreenshotManager {
     private var activeOverlays: [ScreenshotOverlayController] = []
     private var pinnedWindows: [PinnedImageWindowController] = []
     private var isCapturing: Bool = false
+    private var isShowingPermissionAlert: Bool = false
+    private var hasPromptedSystemTCC: Bool = false
 
     init(store: AppStore) {
         self.store = store
@@ -104,15 +106,43 @@ final class ScreenshotManager {
     }
 
     private func showPermissionAlert() {
+        guard !isShowingPermissionAlert else { return }
+        isShowingPermissionAlert = true
+        defer { isShowingPermissionAlert = false }
+
+        // First time this app build lacks permission, let macOS's native TCC sheet register
+        // MinimalAD in System Settings without stacking our own alert on top of it.
+        let buildStamp = Self.executableModStamp()
+        let defaultsKey = "MinimalAD.LastScreenCapturePromptBuild"
+        if !hasPromptedSystemTCC && UserDefaults.standard.string(forKey: defaultsKey) != buildStamp {
+            hasPromptedSystemTCC = true
+            UserDefaults.standard.set(buildStamp, forKey: defaultsKey)
+            _ = ScreenCaptureService.requestPermission()
+            return
+        }
+
         let alert = NSAlert()
         alert.messageText = store.t("ShotPermAlertTitle")
         alert.informativeText = store.t("ShotPermAlertMsg")
         alert.alertStyle = .warning
         alert.addButton(withTitle: store.t("ShotPermOpenSettings"))
+        alert.addButton(withTitle: store.t("ShotPermRelaunch"))
         alert.addButton(withTitle: store.t("ShotClose"))
         NSApp.activate(ignoringOtherApps: true)
-        if alert.runModal() == .alertFirstButtonReturn {
+        let response = alert.runModal()
+        if response == .alertFirstButtonReturn {
             ScreenCaptureService.openPrivacySettings()
+        } else if response == .alertSecondButtonReturn {
+            AppDelegate.relaunchApp()
         }
+    }
+
+    private static func executableModStamp() -> String {
+        guard let url = Bundle.main.executableURL,
+              let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let date = attrs[.modificationDate] as? Date else {
+            return "unknown"
+        }
+        return String(Int(date.timeIntervalSince1970))
     }
 }
