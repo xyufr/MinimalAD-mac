@@ -11,6 +11,7 @@ struct MainSettingsView: View {
     @State private var hotkeyFeedback: String = ""
     @State private var hotkeyFeedbackIsError: Bool = false
     @State private var hasScreenPermission: Bool = ScreenCaptureService.hasPermission()
+    @State private var hasAccessibilityPermission: Bool = ScrollCaptureController.hasAccessibilityPermission()
 
     var body: some View {
         let pal = store.palette
@@ -47,7 +48,37 @@ struct MainSettingsView: View {
             Divider().overlay(pal.borderSubtle)
 
             // Footer
-            HStack {
+            HStack(spacing: 10) {
+                Text("v\(AppUpdater.currentVersion.description)")
+                    .font(.system(size: 11, weight: .medium).monospacedDigit())
+                    .foregroundStyle(pal.textMuted)
+
+                if let rel = store.availableRelease {
+                    Button {
+                        store.openReleaseDownload()
+                    } label: {
+                        Text(store.tf("UpdateOpenRelease", rel.version.description))
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(pal.onAccent)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 2.5)
+                            .background(RoundedRectangle(cornerRadius: 5).fill(pal.accentPrimary))
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    Button {
+                        Task { await store.checkForUpdates(silent: false) }
+                    } label: {
+                        Text(store.updateStatusMessage.isEmpty ? store.t("UpdateCheck") : store.updateStatusMessage)
+                            .font(.system(size: 11))
+                            .foregroundStyle(pal.accentText)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(store.isCheckingUpdate)
+                }
+
+                Divider().frame(height: 12)
+
                 Text(store.statusMessage.isEmpty ? store.t("FooterReady") : store.statusMessage)
                     .font(.system(size: 11.5))
                     .foregroundStyle(pal.textSecondary)
@@ -68,6 +99,7 @@ struct MainSettingsView: View {
         .preferredColorScheme(pal.isDark ? .dark : .light)
         .onAppear {
             hasScreenPermission = ScreenCaptureService.hasPermission()
+            hasAccessibilityPermission = ScrollCaptureController.hasAccessibilityPermission()
         }
     }
 
@@ -117,15 +149,24 @@ struct MainSettingsView: View {
             }
             .buttonStyle(.plain)
 
-            // Language toggle
-            Button {
-                store.updateConfig {
-                    $0.language = $0.language == .zhCN ? .enUS : .zhCN
+            // Language Picker (English / 简体中文 / Français)
+            Menu {
+                ForEach(AppLanguage.allCases, id: \.self) { lang in
+                    Button {
+                        store.updateConfig { $0.language = lang }
+                    } label: {
+                        HStack {
+                            Text(L10n.languageDisplayName(lang))
+                            if store.config.language == lang {
+                                Image(systemName: "checkmark")
+                            }
+                        }
+                    }
                 }
             } label: {
                 HStack(spacing: 4) {
                     Image(systemName: "globe")
-                    Text(store.config.language == .zhCN ? "中文" : "EN")
+                    Text(L10n.languageShortCode(store.config.language))
                 }
                 .font(.system(size: 11.5, weight: .medium))
                 .foregroundStyle(pal.textPrimary)
@@ -134,7 +175,8 @@ struct MainSettingsView: View {
                 .background(RoundedRectangle(cornerRadius: 7).fill(pal.bgPrimary))
                 .overlay(RoundedRectangle(cornerRadius: 7).stroke(pal.borderSubtle, lineWidth: 1))
             }
-            .buttonStyle(.plain)
+            .menuStyle(.borderlessButton)
+            .fixedSize()
 
             // Theme Picker (Light / Sunny / Dark)
             Menu {
@@ -216,6 +258,13 @@ struct MainSettingsView: View {
                         set: { v in store.updateConfig { $0.performance.launchAtLogin = v } }
                     ))
                     .toggleStyle(.checkbox)
+
+                    Toggle(store.t("UpdateAutoCheck"), isOn: Binding(
+                        get: { store.config.autoCheckUpdates },
+                        set: { v in store.updateConfig { $0.autoCheckUpdates = v } }
+                    ))
+                    .toggleStyle(.checkbox)
+                    .help(store.t("UpdateAutoCheckHint"))
                 }
                 .foregroundStyle(pal.textPrimary)
 
@@ -695,12 +744,57 @@ struct MainSettingsView: View {
 
                     Button {
                         hasScreenPermission = ScreenCaptureService.hasPermission()
+                        hasAccessibilityPermission = ScrollCaptureController.hasAccessibilityPermission()
                     } label: {
                         Image(systemName: "arrow.clockwise")
                             .font(.system(size: 12))
                             .foregroundStyle(pal.textSecondary)
                             .padding(6)
                             .background(RoundedRectangle(cornerRadius: 6).fill(pal.bgPrimary))
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Divider().overlay(pal.borderSubtle)
+
+                HStack {
+                    Text(store.t("ShotAxPermTitle"))
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(pal.textPrimary)
+                    Spacer()
+                    Text(hasAccessibilityPermission ? store.t("ShotAxPermGranted") : store.t("ShotAxPermDenied"))
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(hasAccessibilityPermission ? pal.badgeOkFg : pal.badgeInfoFg)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(hasAccessibilityPermission ? pal.badgeOkBg : pal.badgeInfoBg))
+                }
+
+                HStack(spacing: 10) {
+                    if !hasAccessibilityPermission {
+                        Button {
+                            ScrollCaptureController.requestAccessibilityPermission()
+                            hasAccessibilityPermission = ScrollCaptureController.hasAccessibilityPermission()
+                        } label: {
+                            Text(store.t("ShotPermRequest"))
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(pal.onAccent)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(RoundedRectangle(cornerRadius: 6).fill(pal.accentPrimary))
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    Button {
+                        ScrollCaptureController.openAccessibilitySettings()
+                    } label: {
+                        Text(store.t("ShotPermOpenSettings"))
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(pal.secondaryButtonFg)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(pal.secondaryButtonBg))
                     }
                     .buttonStyle(.plain)
                 }
@@ -724,9 +818,12 @@ struct MainSettingsView: View {
                     ("pencil.tip", store.t("ShotPencil")),
                     ("highlighter", store.t("ShotMarker")),
                     ("checkerboard.rectangle", store.t("ShotMosaic")),
+                    ("aqi.medium", store.t("ShotBlur")),
                     ("textformat", store.t("ShotText")),
                     ("eraser", store.t("ShotEraser")),
                     ("eyedropper", store.t("ShotPicker")),
+                    ("doc.text.viewfinder", store.t("ShotOcr")),
+                    ("arrow.down.to.line.compact", store.t("ShotScroll")),
                     ("pin.fill", store.t("ShotPin"))
                 ]
 

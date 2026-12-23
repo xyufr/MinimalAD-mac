@@ -15,6 +15,9 @@ public final class AppStore: ObservableObject {
     @Published public var hotkeyRegistered: Bool = false
     @Published public var statusMessage: String = ""
     @Published public var spikeIncidents: [CpuSpikeIncident] = []
+    @Published public var isCheckingUpdate: Bool = false
+    @Published public var availableRelease: AppRelease?
+    @Published public var updateStatusMessage: String = ""
 
     public var onRequestScreenshot: (() -> Void)?
     public var onRequestToggleFlyout: (() -> Void)?
@@ -54,6 +57,13 @@ public final class AppStore: ObservableObject {
 
         if loaded.performance.enabled {
             monitorService.start()
+        }
+
+        if loaded.autoCheckUpdates {
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                await self?.checkForUpdates(silent: true)
+            }
         }
     }
 
@@ -143,6 +153,34 @@ public final class AppStore: ObservableObject {
     public func openActivityMonitor() {
         let url = URL(fileURLWithPath: "/System/Applications/Utilities/Activity Monitor.app")
         NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+    }
+
+    public func checkForUpdates(silent: Bool = false) async {
+        guard !isCheckingUpdate else { return }
+        isCheckingUpdate = true
+        if !silent {
+            updateStatusMessage = t("UpdateChecking")
+        }
+        defer { isCheckingUpdate = false }
+
+        do {
+            let release = try await AppUpdater.checkLatest()
+            availableRelease = release
+            if let release {
+                updateStatusMessage = tf("UpdateAvailableFmt", release.version.description)
+            } else if !silent {
+                updateStatusMessage = t("UpdateLatest")
+            }
+        } catch {
+            if !silent {
+                updateStatusMessage = tf("UpdateFailedFmt", error.localizedDescription)
+            }
+        }
+    }
+
+    public func openReleaseDownload() {
+        guard let release = availableRelease else { return }
+        NSWorkspace.shared.open(release.downloadURL ?? release.htmlURL)
     }
 
     private func applyLaunchAtLogin(_ enabled: Bool) {

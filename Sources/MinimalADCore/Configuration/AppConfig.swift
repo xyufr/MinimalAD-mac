@@ -49,6 +49,7 @@ public enum AppTheme: String, Codable, CaseIterable, Sendable {
 public enum AppLanguage: String, Codable, CaseIterable, Sendable {
     case enUS = "en-US"
     case zhCN = "zh-CN"
+    case frFR = "fr-FR"
 }
 
 public struct ScreenshotHotkeyConfig: Codable, Equatable, Sendable {
@@ -243,6 +244,8 @@ public struct AppConfig: Codable, Equatable, Sendable {
     public var theme: AppTheme = .light
     public var language: AppLanguage = .zhCN
     public var screenshotHotkey: ScreenshotHotkeyConfig = .default
+    public var ocrLanguage: String? = nil
+    public var autoCheckUpdates: Bool = true
 
     public init() {}
 

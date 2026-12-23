@@ -1,14 +1,18 @@
 import AppKit
 import MinimalADCore
 
-/// Owns the global hotkey, active multi-display capture overlays, and pinned floating screenshot windows.
+/// Owns the global hotkey, active multi-display capture overlays, OCR result windows,
+/// scrolling capture sessions, and pinned floating screenshot windows.
 @MainActor
 final class ScreenshotManager {
     private let store: AppStore
     private let hotkeyManager = GlobalHotkeyManager()
     private var activeOverlays: [ScreenshotOverlayController] = []
     private var pinnedWindows: [PinnedImageWindowController] = []
+    private var ocrWindows: [TextResultWindowController] = []
+    private var scrollResultWindows: [ScrollResultWindowController] = []
     private var isCapturing: Bool = false
+    private var isScrollCapturing: Bool = false
     private var isShowingPermissionAlert: Bool = false
     private var hasPromptedSystemTCC: Bool = false
 
@@ -36,7 +40,7 @@ final class ScreenshotManager {
     }
 
     func startCapture(delayMs: UInt64 = 120) {
-        guard !isCapturing && activeOverlays.isEmpty else { return }
+        guard !isCapturing && !isScrollCapturing && activeOverlays.isEmpty else { return }
         isCapturing = true
 
         Task { @MainActor [weak self] in
@@ -62,6 +66,12 @@ final class ScreenshotManager {
                     }
                     ctrl.onPinRequested = { [weak self] cgImage, screenRect in
                         self?.pinImage(cgImage, at: screenRect)
+                    }
+                    ctrl.onOcrRequested = { [weak self] cgImage in
+                        self?.openOcrResult(for: cgImage)
+                    }
+                    ctrl.onScrollRequested = { [weak self] targetDisplay, localTopLeftRect in
+                        self?.beginScrollCapture(display: targetDisplay, localTopLeftRect: localTopLeftRect)
                     }
                     ctrl.onDismissAll = { [weak self] in
                         self?.dismissAllOverlays()
@@ -105,13 +115,47 @@ final class ScreenshotManager {
         controller.show()
     }
 
+    private func openOcrResult(for cgImage: CGImage) {
+        let controller = TextResultWindowController(image: cgImage, store: store)
+        ocrWindows.append(controller)
+        controller.onClosed = { [weak self, weak controller] in
+            guard let self, let controller else { return }
+            self.ocrWindows.removeAll { $0 === controller }
+        }
+        controller.show()
+    }
+
+    private func beginScrollCapture(display: CapturedDisplay, localTopLeftRect: CGRect) {
+        dismissAllOverlays()
+        guard !isScrollCapturing else { return }
+        isScrollCapturing = true
+
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { self.isScrollCapturing = false }
+
+            let session = ScrollCaptureController(
+                display: display,
+                localTopLeftRect: localTopLeftRect,
+                lang: self.store.config.language
+            )
+            if let result = await session.run() {
+                let win = ScrollResultWindowController(result: result, store: self.store)
+                self.scrollResultWindows.append(win)
+                win.onClosed = { [weak self, weak win] in
+                    guard let self, let win else { return }
+                    self.scrollResultWindows.removeAll { $0 === win }
+                }
+                win.show()
+            }
+        }
+    }
+
     private func showPermissionAlert() {
         guard !isShowingPermissionAlert else { return }
         isShowingPermissionAlert = true
         defer { isShowingPermissionAlert = false }
 
-        // First time this app build lacks permission, let macOS's native TCC sheet register
-        // MinimalAD in System Settings without stacking our own alert on top of it.
         let buildStamp = Self.executableModStamp()
         let defaultsKey = "MinimalAD.LastScreenCapturePromptBuild"
         if !hasPromptedSystemTCC && UserDefaults.standard.string(forKey: defaultsKey) != buildStamp {

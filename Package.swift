@@ -22,7 +22,9 @@ let package = Package(
             path: "Sources/MinimalADCore",
             linkerSettings: [
                 .linkedFramework("IOKit"),
-                .linkedFramework("Foundation")
+                .linkedFramework("Foundation"),
+                .linkedFramework("CryptoKit"),
+                .linkedLibrary("z")
             ]
         ),
         .executableTarget(
@@ -33,6 +35,7 @@ let package = Package(
                 .linkedFramework("AppKit"),
                 .linkedFramework("SwiftUI"),
                 .linkedFramework("ScreenCaptureKit"),
+                .linkedFramework("Vision"),
                 .linkedFramework("Carbon"),
                 .linkedFramework("UserNotifications"),
                 .linkedFramework("ServiceManagement")

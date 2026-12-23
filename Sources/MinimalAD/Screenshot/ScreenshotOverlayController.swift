@@ -16,6 +16,8 @@ final class ScreenshotOverlayController: NSObject {
 
     var onSelectionStarted: ((ScreenshotOverlayController) -> Void)?
     var onPinRequested: ((CGImage, NSRect) -> Void)?
+    var onOcrRequested: ((CGImage) -> Void)?
+    var onScrollRequested: ((CapturedDisplay, CGRect) -> Void)?
     var onDismissAll: (() -> Void)?
 
     init(display: CapturedDisplay, lang: AppLanguage) {
@@ -49,7 +51,6 @@ final class ScreenshotOverlayController: NSObject {
         }
         canvasView.onPinRequested = { [weak self] cgImage, localTopLeftRect in
             guard let self else { return }
-            // Convert top-left local rect to Cocoa bottom-left screen rect
             let screenFrame = self.display.screen.frame
             let screenRect = NSRect(
                 x: screenFrame.minX + localTopLeftRect.minX,
@@ -59,6 +60,15 @@ final class ScreenshotOverlayController: NSObject {
             )
             self.onPinRequested?(cgImage, screenRect)
             self.onDismissAll?()
+        }
+        canvasView.onOcrRequested = { [weak self] cgImage in
+            guard let self else { return }
+            self.onOcrRequested?(cgImage)
+            self.onDismissAll?()
+        }
+        canvasView.onScrollRequested = { [weak self] localTopLeftRect in
+            guard let self else { return }
+            self.onScrollRequested?(self.display, localTopLeftRect)
         }
         canvasView.onFinish = { [weak self] in
             self?.onDismissAll?()
@@ -85,7 +95,7 @@ final class ScreenshotOverlayController: NSObject {
     }
 }
 
-// MARK: - Interactive Canvas + Toolbar + OptionsBar + Magnifier
+// MARK: - Interactive Canvas + Compact Toolbar + OptionsBar + Magnifier
 
 private final class ScreenshotCanvasView: NSView {
     private enum DragMode {
@@ -99,7 +109,8 @@ private final class ScreenshotCanvasView: NSView {
 
     private static let redColor = NSColor(srgbRed: 0xF5/255, green: 0x22/255, blue: 0x2D/255, alpha: 1)
     private static let yellowColor = NSColor(srgbRed: 0xFF/255, green: 0xD6/255, blue: 0x00/255, alpha: 1)
-    private static let accentColor = NSColor(srgbRed: 0x1A/255, green: 0x82/255, blue: 1.0, alpha: 1)
+    private static let accentColor = NSColor(srgbRed: 0x32/255, green: 0x85/255, blue: 1.0, alpha: 1)
+    private static let primaryAccentBg = NSColor(srgbRed: 0x25/255, green: 0x5A/255, blue: 0xDA/255, alpha: 1)
 
     private var paletteColors: [NSColor] = [
         NSColor(srgbRed: 0xF5/255, green: 0x22/255, blue: 0x2D/255, alpha: 1),
@@ -115,7 +126,6 @@ private final class ScreenshotCanvasView: NSView {
 
     private let display: CapturedDisplay
     private let lang: AppLanguage
-    private lazy var mosaicImage: CGImage? = display.makeMosaicImage(blockSize: Int(round(12 * display.scale)))
 
     private var history = UndoHistory<ScreenshotAnnotation>()
     private var selection: PixelRect = .zero
@@ -127,6 +137,8 @@ private final class ScreenshotCanvasView: NSView {
     private var activeTool: ScreenshotTool = .none
     private var shapeKind: ShapeKind = .rectangle
     private var lineKind: LineKind = .arrow
+    private var mosaicMode: MosaicMode = .brush
+    private var mosaicStrength: Int = 1 // 0 Fine, 1 Medium, 2 Coarse
     private var toolStyles: [ScreenshotTool: ToolStyle] = [:]
 
     private var currentPoints: [CGPoint] = []
@@ -138,13 +150,18 @@ private final class ScreenshotCanvasView: NSView {
     // Floating UI subviews
     private let toolbarView = NSView()
     private let optionsBarView = NSView()
-    private var toolButtons: [ScreenshotTool: NSButton] = [:]
-    private var undoButton: NSButton!
-    private var redoButton: NSButton!
+    private let tooltipView = NSView()
+    private let tooltipLabel = NSTextField(labelWithString: "")
+    private var toolButtons: [ScreenshotTool: ToolbarIconButton] = [:]
+    private var scrollButton: ToolbarIconButton!
+    private var undoButton: ToolbarIconButton!
+    private var redoButton: ToolbarIconButton!
     private var inlineTextField: NSTextField?
 
     var onSelectionStarted: (() -> Void)?
     var onPinRequested: ((CGImage, CGRect) -> Void)?
+    var onOcrRequested: ((CGImage) -> Void)?
+    var onScrollRequested: ((CGRect) -> Void)?
     var onFinish: (() -> Void)?
 
     private var canvasBoundsRect: PixelRect {
@@ -157,15 +174,26 @@ private final class ScreenshotCanvasView: NSView {
         super.init(frame: NSRect(origin: .zero, size: display.screen.frame.size))
 
         for tool in ScreenshotTool.allCases {
-            toolStyles[tool] = ToolStyle(color: tool == .marker ? Self.yellowColor : Self.redColor)
+            let defaultColor: NSColor
+            if tool == .marker {
+                defaultColor = Self.yellowColor
+            } else if tool == .mosaic {
+                defaultColor = NSColor(srgbRed: 0x1F/255, green: 0x1F/255, blue: 0x1F/255, alpha: 1)
+            } else {
+                defaultColor = Self.redColor
+            }
+            toolStyles[tool] = ToolStyle(color: defaultColor)
         }
 
         buildToolbar()
         buildOptionsBar()
+        buildTooltipView()
         addSubview(toolbarView)
         addSubview(optionsBarView)
+        addSubview(tooltipView)
         toolbarView.isHidden = true
         optionsBarView.isHidden = true
+        tooltipView.isHidden = true
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -191,6 +219,7 @@ private final class ScreenshotCanvasView: NSView {
         selection = .zero
         history.clear()
         activeTool = .none
+        updateHistoryButtons()
         updateToolbarVisibility()
         needsDisplay = true
     }
@@ -216,17 +245,17 @@ private final class ScreenshotCanvasView: NSView {
             ctx.saveGState()
             ctx.clip(to: selRect)
             for item in history.items {
-                item.render(in: ctx, canvasSize: bounds.size, originalImage: display.image, mosaicImage: mosaicImage)
+                item.render(in: ctx, canvasSize: bounds.size, display: display)
             }
             if let preview = buildPreview() {
-                preview.render(in: ctx, canvasSize: bounds.size, originalImage: display.image, mosaicImage: mosaicImage)
+                preview.render(in: ctx, canvasSize: bounds.size, display: display)
             }
             ctx.restoreGState()
         }
 
-        // 3. Dimming mask outside selection
+        // 3. Dimming mask (#800A1428 matching MinimalAD v1.0.5)
         ctx.saveGState()
-        ctx.setFillColor(NSColor(white: 0, alpha: 0.48).cgColor)
+        ctx.setFillColor(NSColor(srgbRed: 0x0A/255, green: 0x14/255, blue: 0x28/255, alpha: 0.50).cgColor)
         if hasSelection {
             let path = CGMutablePath()
             path.addRect(bounds)
@@ -238,7 +267,12 @@ private final class ScreenshotCanvasView: NSView {
         }
         ctx.restoreGState()
 
-        // 4. Selection outline, 8 handles, and W x H size badge
+        // 4. Drag hint pill when no selection yet
+        if !hasSelection && dragMode == .none {
+            drawDragHintPill(in: ctx)
+        }
+
+        // 5. Selection outline, 8 handles, and W x H size badge
         if hasSelection {
             let outlineRect = selRect.insetBy(dx: -1, dy: -1)
             ctx.setStrokeColor(Self.accentColor.cgColor)
@@ -264,7 +298,7 @@ private final class ScreenshotCanvasView: NSView {
             drawSizeBadge(in: ctx, selRect: selRect)
         }
 
-        // 5. Brush cursor preview or Color Picker magnifier
+        // 6. Brush cursor preview or Color Picker magnifier
         if let p = cursorPoint {
             if activeTool == .colorPicker {
                 drawMagnifier(in: ctx, at: p)
@@ -274,18 +308,77 @@ private final class ScreenshotCanvasView: NSView {
         }
     }
 
+    private func drawDragHintPill(in ctx: CGContext) {
+        let hintText = L10n.text("ShotDragHint", lang: lang)
+        let cancelText = L10n.text("ShotCancel", lang: lang)
+
+        let hintStr = NSAttributedString(string: hintText, attributes: [
+            .font: NSFont.systemFont(ofSize: 13, weight: .medium),
+            .foregroundColor: NSColor.white
+        ])
+        let escStr = NSAttributedString(string: "Esc", attributes: [
+            .font: NSFont.monospacedSystemFont(ofSize: 11.5, weight: .medium),
+            .foregroundColor: NSColor.white
+        ])
+        let cancelStr = NSAttributedString(string: cancelText, attributes: [
+            .font: NSFont.systemFont(ofSize: 12.5, weight: .regular),
+            .foregroundColor: NSColor(srgbRed: 0xCB/255, green: 0xD9/255, blue: 0xED/255, alpha: 1)
+        ])
+
+        let hSz = hintStr.size()
+        let eSz = escStr.size()
+        let cSz = cancelStr.size()
+        let pillW = 16 + 16 + 10 + hSz.width + 14 + (eSz.width + 12) + 6 + cSz.width + 16
+        let pillH: CGFloat = 36
+        let pillRect = CGRect(x: (bounds.width - pillW) / 2, y: 42, width: pillW, height: pillH)
+
+        let bgPath = CGPath(roundedRect: pillRect, cornerWidth: pillH / 2, cornerHeight: pillH / 2, transform: nil)
+        ctx.addPath(bgPath)
+        ctx.setFillColor(NSColor(srgbRed: 0x13/255, green: 0x20/255, blue: 0x37/255, alpha: 0.94).cgColor)
+        ctx.fillPath()
+
+        // Mini viewfinder icon
+        let ix = pillRect.minX + 16
+        let iy = pillRect.midY - 7
+        ctx.setStrokeColor(NSColor(srgbRed: 0x83/255, green: 0xB9/255, blue: 1.0, alpha: 1).cgColor)
+        ctx.setLineWidth(1.8)
+        ctx.setLineCap(.round)
+        ctx.setLineJoin(.round)
+        let s: CGFloat = 14
+        let arm: CGFloat = 4.5
+        ctx.move(to: CGPoint(x: ix, y: iy + arm)); ctx.addLine(to: CGPoint(x: ix, y: iy)); ctx.addLine(to: CGPoint(x: ix + arm, y: iy))
+        ctx.move(to: CGPoint(x: ix + s - arm, y: iy)); ctx.addLine(to: CGPoint(x: ix + s, y: iy)); ctx.addLine(to: CGPoint(x: ix + s, y: iy + arm))
+        ctx.move(to: CGPoint(x: ix + s, y: iy + s - arm)); ctx.addLine(to: CGPoint(x: ix + s, y: iy + s)); ctx.addLine(to: CGPoint(x: ix + s - arm, y: iy + s))
+        ctx.move(to: CGPoint(x: ix + arm, y: iy + s)); ctx.addLine(to: CGPoint(x: ix, y: iy + s)); ctx.addLine(to: CGPoint(x: ix, y: iy + s - arm))
+        ctx.strokePath()
+
+        var x = ix + 16 + 10
+        hintStr.draw(at: NSPoint(x: x, y: pillRect.midY - hSz.height / 2))
+        x += hSz.width + 14
+
+        let escRect = CGRect(x: x, y: pillRect.midY - (eSz.height + 4) / 2, width: eSz.width + 12, height: eSz.height + 4)
+        let escPath = CGPath(roundedRect: escRect, cornerWidth: 4, cornerHeight: 4, transform: nil)
+        ctx.addPath(escPath)
+        ctx.setFillColor(NSColor(white: 1, alpha: 0.16).cgColor)
+        ctx.fillPath()
+        escStr.draw(at: NSPoint(x: escRect.minX + 6, y: escRect.minY + 2))
+
+        x += escRect.width + 6
+        cancelStr.draw(at: NSPoint(x: x, y: pillRect.midY - cSz.height / 2))
+    }
+
     private func drawSizeBadge(in ctx: CGContext, selRect: CGRect) {
         let pxW = Int(round(CGFloat(selection.width) * display.scale))
         let pxH = Int(round(CGFloat(selection.height) * display.scale))
         let text = "\(pxW) × \(pxH)"
         let attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .medium),
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold),
             .foregroundColor: NSColor.white
         ]
         let nsStr = NSAttributedString(string: text, attributes: attrs)
         let sz = nsStr.size()
-        let badgeW = sz.width + 12
-        let badgeH = sz.height + 5
+        let badgeW = sz.width + 16
+        let badgeH = sz.height + 8
         var bx = selRect.minX
         var by = selRect.minY - badgeH - 6
         if by < 4 {
@@ -296,12 +389,12 @@ private final class ScreenshotCanvasView: NSView {
         }
 
         let badgeRect = CGRect(x: bx, y: by, width: badgeW, height: badgeH)
-        let path = CGPath(roundedRect: badgeRect, cornerWidth: 4, cornerHeight: 4, transform: nil)
+        let path = CGPath(roundedRect: badgeRect, cornerWidth: 6, cornerHeight: 6, transform: nil)
         ctx.addPath(path)
-        ctx.setFillColor(NSColor(white: 0, alpha: 0.72).cgColor)
+        ctx.setFillColor(NSColor(srgbRed: 0x13/255, green: 0x20/255, blue: 0x37/255, alpha: 0.94).cgColor)
         ctx.fillPath()
 
-        nsStr.draw(at: NSPoint(x: bx + 6, y: by + 2.5))
+        nsStr.draw(at: NSPoint(x: bx + 8, y: by + 4))
     }
 
     private func drawBrushCursor(in ctx: CGContext, at p: CGPoint) {
@@ -329,26 +422,25 @@ private final class ScreenshotCanvasView: NSView {
         let g = Int(round(rgb.greenComponent * 255))
         let b = Int(round(rgb.blueComponent * 255))
 
-        let boxW: CGFloat = 145
-        let boxH: CGFloat = 186
+        let boxW: CGFloat = 151
+        let boxH: CGFloat = 194
         let gap: CGFloat = 18
         let mx = (p.x + gap + boxW <= bounds.width) ? (p.x + gap) : (p.x - gap - boxW)
         let my = (p.y + gap + boxH <= bounds.height) ? (p.y + gap) : (p.y - gap - boxH)
         let boxRect = CGRect(x: mx, y: my, width: boxW, height: boxH)
 
-        let bgPath = CGPath(roundedRect: boxRect, cornerWidth: 6, cornerHeight: 6, transform: nil)
+        let bgPath = CGPath(roundedRect: boxRect, cornerWidth: 10, cornerHeight: 10, transform: nil)
         ctx.addPath(bgPath)
-        ctx.setFillColor(NSColor(white: 0.12, alpha: 0.92).cgColor)
+        ctx.setFillColor(NSColor(srgbRed: 0x13/255, green: 0x20/255, blue: 0x37/255, alpha: 0.96).cgColor)
         ctx.fillPath()
         ctx.addPath(bgPath)
-        ctx.setStrokeColor(Self.accentColor.cgColor)
-        ctx.setLineWidth(1.2)
+        ctx.setStrokeColor(NSColor(srgbRed: 0x65/255, green: 0x79/255, blue: 0x94/255, alpha: 1).cgColor)
+        ctx.setLineWidth(1)
         ctx.strokePath()
 
-        // 15x15 zoomed pixel crop
         let gridSize = 15
         let half = gridSize / 2
-        let viewRect = CGRect(x: mx + 5, y: my + 5, width: 135, height: 135)
+        let viewRect = CGRect(x: mx + 8, y: my + 8, width: 135, height: 135)
         ctx.saveGState()
         ctx.clip(to: viewRect)
         ctx.setFillColor(NSColor.black.cgColor)
@@ -372,7 +464,6 @@ private final class ScreenshotCanvasView: NSView {
                 }
             }
         }
-        // Center pixel highlight
         let centerCell = CGRect(
             x: viewRect.minX + CGFloat(half) * cellSize,
             y: viewRect.minY + CGFloat(half) * cellSize,
@@ -386,19 +477,21 @@ private final class ScreenshotCanvasView: NSView {
         ctx.stroke(centerCell.insetBy(dx: -1, dy: -1))
         ctx.restoreGState()
 
-        // Color swatch + Hex
-        let swatchRect = CGRect(x: mx + 6, y: my + 146, width: 15, height: 15)
+        let swatchRect = CGRect(x: mx + 8, y: my + 150, width: 16, height: 16)
+        let swatchPath = CGPath(roundedRect: swatchRect, cornerWidth: 4, cornerHeight: 4, transform: nil)
+        ctx.addPath(swatchPath)
         ctx.setFillColor(color.cgColor)
-        ctx.fill(swatchRect)
+        ctx.fillPath()
+        ctx.addPath(swatchPath)
         ctx.setStrokeColor(NSColor.white.cgColor)
         ctx.setLineWidth(1)
-        ctx.stroke(swatchRect)
+        ctx.strokePath()
 
         let hexStr = NSAttributedString(string: hex, attributes: [
-            .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .semibold),
+            .font: NSFont.monospacedSystemFont(ofSize: 13, weight: .semibold),
             .foregroundColor: NSColor.white
         ])
-        hexStr.draw(at: NSPoint(x: mx + 27, y: my + 145))
+        hexStr.draw(at: NSPoint(x: mx + 30, y: my + 149))
 
         let detailText: String
         if let copied = copiedPixel, copied.0 == px && copied.1 == py {
@@ -407,10 +500,10 @@ private final class ScreenshotCanvasView: NSView {
             detailText = "RGB \(r), \(g), \(b)"
         }
         let detailStr = NSAttributedString(string: detailText, attributes: [
-            .font: NSFont.systemFont(ofSize: 11),
+            .font: NSFont.systemFont(ofSize: 11.5),
             .foregroundColor: NSColor(white: 0.82, alpha: 1)
         ])
-        detailStr.draw(at: NSPoint(x: mx + 6, y: my + 165))
+        detailStr.draw(at: NSPoint(x: mx + 8, y: my + 170))
     }
 
     // MARK: - Pointer Input
@@ -529,7 +622,7 @@ private final class ScreenshotCanvasView: NSView {
         dragMode = .none
 
         if finished == .draw {
-            let needsExtent = (activeTool == .shape || activeTool == .line)
+            let needsExtent = (activeTool == .shape || activeTool == .line || (activeTool == .mosaic && mosaicMode.isAreaDrag))
             if needsExtent, currentPoints.count >= 2 {
                 let d = hypot(currentPoints.last!.x - currentPoints.first!.x, currentPoints.last!.y - currentPoints.first!.y)
                 if d >= 2, let preview {
@@ -588,6 +681,9 @@ private final class ScreenshotCanvasView: NSView {
             case "s":
                 saveAndClose()
                 return
+            case "t":
+                recognizeText()
+                return
             case "z":
                 if shift { redo() } else { undo() }
                 return
@@ -628,8 +724,9 @@ private final class ScreenshotCanvasView: NSView {
     private func shouldShowBrushCursor(at p: CGPoint) -> Bool {
         let edges = dragMode == .none && !drawingPolyline ? hitTestEdges(at: p) : .none
         let inside = dragMode == .draw || selection.contains(x: p.x, y: p.y)
+        let isMosaicBrush = activeTool == .mosaic && mosaicMode == .brush
         return edges.isEmpty && inside && (dragMode == .none || dragMode == .draw) &&
-            (activeTool == .line || activeTool == .pencil || activeTool == .marker || activeTool == .mosaic || activeTool == .eraser)
+            (activeTool == .line || activeTool == .pencil || activeTool == .marker || isMosaicBrush || activeTool == .eraser)
     }
 
     private func updateCursorShape(at p: CGPoint) {
@@ -681,8 +778,15 @@ private final class ScreenshotCanvasView: NSView {
     }
 
     private func extendDrawing(to p: CGPoint, shift: Bool) {
-        if activeTool == .shape || activeTool == .line {
-            let end = activeTool == .shape ? snapSquare(p, from: currentPoints[0], shift: shift) : snapLine(p, from: currentPoints[0], shift: shift)
+        if activeTool == .shape || activeTool == .line || (activeTool == .mosaic && mosaicMode.isAreaDrag) {
+            let end: CGPoint
+            if activeTool == .shape || (activeTool == .mosaic && mosaicMode.supportsSquareSnap) {
+                end = snapSquare(p, from: currentPoints[0], shift: shift)
+            } else if activeTool == .line {
+                end = snapLine(p, from: currentPoints[0], shift: shift)
+            } else {
+                end = p
+            }
             if currentPoints.count == 1 {
                 currentPoints.append(end)
             } else {
@@ -725,7 +829,8 @@ private final class ScreenshotCanvasView: NSView {
         case .marker:
             return .marker(points: currentPoints, color: color, width: currentStrokeWidth)
         case .mosaic:
-            return .mosaic(points: currentPoints, width: currentStrokeWidth)
+            if mosaicMode.isAreaDrag && currentPoints.count < 2 { return nil }
+            return .mosaic(points: currentPoints, width: currentStrokeWidth, mode: mosaicMode, strength: mosaicStrength, color: color)
         case .eraser:
             return .eraser(points: currentPoints, width: currentStrokeWidth)
         default:
@@ -815,7 +920,7 @@ private final class ScreenshotCanvasView: NSView {
         }
         paletteColors.append(color)
 
-        for t in [ScreenshotTool.shape, .line, .pencil, .text] {
+        for t in [ScreenshotTool.shape, .line, .pencil, .text, .mosaic] {
             toolStyles[t]?.color = color
         }
 
@@ -867,21 +972,18 @@ private final class ScreenshotCanvasView: NSView {
             return nil
         }
 
-        // Flip to top-left display-point coordinates shifted by selection origin
         ctx.translateBy(x: 0, y: CGFloat(pxH))
         ctx.scaleBy(x: scale, y: -scale)
         ctx.translateBy(x: -CGFloat(selection.x), y: -CGFloat(selection.y))
 
-        // Base untouched screenshot
         ctx.saveGState()
         ctx.translateBy(x: 0, y: bounds.height)
         ctx.scaleBy(x: 1, y: -1)
         ctx.draw(display.image, in: bounds)
         ctx.restoreGState()
 
-        // Render all annotations
         for item in history.items {
-            item.render(in: ctx, canvasSize: bounds.size, originalImage: display.image, mosaicImage: mosaicImage)
+            item.render(in: ctx, canvasSize: bounds.size, display: display)
         }
 
         return ctx.makeImage()
@@ -913,7 +1015,6 @@ private final class ScreenshotCanvasView: NSView {
     private func saveAndClose() {
         commitPending()
         if let img = renderResult() {
-            // Temporarily lower overlay so NSSavePanel appears cleanly on top
             window?.level = .normal
             let saved = ScreenshotOutput.saveImage(img, lang: lang)
             if saved {
@@ -933,14 +1034,27 @@ private final class ScreenshotCanvasView: NSView {
         }
     }
 
-    // MARK: - Floating Toolbar & Options Bar
+    private func recognizeText() {
+        commitPending()
+        if let img = renderResult() {
+            onOcrRequested?(img)
+        }
+    }
+
+    private func startScrollCapture() {
+        guard !history.canUndo && !selection.isEmpty else { return }
+        let rect = CGRect(x: selection.x, y: selection.y, width: selection.width, height: selection.height)
+        onScrollRequested?(rect)
+    }
+
+    // MARK: - Compact Floating Toolbar & Options Bar (MinimalAD v1.0.5)
 
     private func styleBarView(_ view: NSView) {
         view.wantsLayer = true
-        view.layer?.backgroundColor = NSColor(srgbRed: 0.96, green: 0.96, blue: 0.96, alpha: 0.97).cgColor
-        view.layer?.borderColor = NSColor(srgbRed: 0.80, green: 0.80, blue: 0.80, alpha: 1).cgColor
+        view.layer?.backgroundColor = NSColor(srgbRed: 0.98, green: 0.98, blue: 0.99, alpha: 0.98).cgColor
+        view.layer?.borderColor = NSColor(srgbRed: 0xC6/255, green: 0xD3/255, blue: 0xE5/255, alpha: 1).cgColor
         view.layer?.borderWidth = 1
-        view.layer?.cornerRadius = 6
+        view.layer?.cornerRadius = 9
     }
 
     private func buildToolbar() {
@@ -972,6 +1086,17 @@ private final class ScreenshotCanvasView: NSView {
             stack.addArrangedSubview(btn)
         }
 
+        // OCR & Scroll Screenshot buttons
+        let ocrBtn = makeIconButton(symbol: "doc.text.viewfinder", tooltip: L10n.text("ShotOcrHint", lang: lang))
+        ocrBtn.target = self
+        ocrBtn.action = #selector(onOcrClicked)
+        stack.addArrangedSubview(ocrBtn)
+
+        scrollButton = makeIconButton(symbol: "arrow.down.to.line.compact", tooltip: L10n.text("ShotScrollHint", lang: lang))
+        scrollButton.target = self
+        scrollButton.action = #selector(onScrollClicked)
+        stack.addArrangedSubview(scrollButton)
+
         stack.addArrangedSubview(makeSeparator())
 
         undoButton = makeIconButton(symbol: "arrow.uturn.backward", tooltip: L10n.text("ShotUndo", lang: lang))
@@ -986,6 +1111,7 @@ private final class ScreenshotCanvasView: NSView {
 
         stack.addArrangedSubview(makeSeparator())
 
+        // Order: Close, Pin, Save, Copy (accented primary button)
         let closeBtn = makeIconButton(symbol: "xmark", tooltip: L10n.text("ShotCloseHint", lang: lang))
         closeBtn.target = self
         closeBtn.action = #selector(onCloseClicked)
@@ -1001,7 +1127,11 @@ private final class ScreenshotCanvasView: NSView {
         saveBtn.action = #selector(onSaveClicked)
         stack.addArrangedSubview(saveBtn)
 
-        let copyBtn = makeIconButton(symbol: "doc.on.doc", tooltip: L10n.text("ShotCopyHint", lang: lang))
+        let copyBtn = makeIconButton(
+            symbol: "doc.on.doc",
+            tooltip: L10n.text("ShotCopyHint", lang: lang),
+            accented: true
+        )
         copyBtn.target = self
         copyBtn.action = #selector(onCopyClicked)
         stack.addArrangedSubview(copyBtn)
@@ -1027,8 +1157,8 @@ private final class ScreenshotCanvasView: NSView {
 
         let stack = NSStackView()
         stack.orientation = .horizontal
-        stack.spacing = 4
-        stack.edgeInsets = NSEdgeInsets(top: 3, left: 6, bottom: 3, right: 6)
+        stack.spacing = 3
+        stack.edgeInsets = NSEdgeInsets(top: 3, left: 5, bottom: 3, right: 5)
         stack.translatesAutoresizingMaskIntoConstraints = false
 
         // Shape sub-tools
@@ -1066,33 +1196,79 @@ private final class ScreenshotCanvasView: NSView {
             stack.addArrangedSubview(makeSeparator())
         }
 
-        // Sizes (Small, Medium, Large)
-        let curSize = toolStyles[activeTool]?.sizeIndex ?? 1
-        let sizeKeys = ["ShotSizeSmall", "ShotSizeMedium", "ShotSizeLarge"]
-        let diameters: [CGFloat] = [6, 10, 14]
-        for i in 0..<3 {
-            let btn = makeSwatchButton(
-                color: NSColor(white: 0.16, alpha: 1),
-                diameter: diameters[i],
-                selected: curSize == i,
-                tooltip: L10n.text(sizeKeys[i], lang: lang)
-            )
-            btn.tag = i
-            btn.target = self
-            btn.action = #selector(onSizeClicked(_:))
-            stack.addArrangedSubview(btn)
+        // Mosaic & Redaction 7 sub-tools + 3 strength buttons
+        if activeTool == .mosaic {
+            let mosaicSpecs: [(MosaicMode, String, String)] = [
+                (.brush, "paintbrush.pointed", "ShotMosaicBrush"),
+                (.rectangle, "rectangle", "ShotMosaicRect"),
+                (.ellipse, "circle", "ShotMosaicEllipse"),
+                (.blackout, "rectangle.inset.filled", "ShotBlackout"),
+                (.blur, "aqi.medium", "ShotBlur"),
+                (.solidRectangle, "square.fill", "ShotSolidRect"),
+                (.solidEllipse, "circle.fill", "ShotSolidEllipse")
+            ]
+            for (mode, sym, tip) in mosaicSpecs {
+                let btn = makeIconButton(symbol: sym, tooltip: L10n.text(tip, lang: lang), selected: mosaicMode == mode)
+                btn.tag = mode.rawValue
+                btn.target = self
+                btn.action = #selector(onMosaicModeClicked(_:))
+                stack.addArrangedSubview(btn)
+            }
+
+            if mosaicMode.usesStrength {
+                stack.addArrangedSubview(makeSeparator())
+                let strengthSpecs: [(Int, String, String)] = [
+                    (0, "squareshape.split.3x3", "ShotMosaicFine"),
+                    (1, "squareshape.split.2x2", "ShotMosaicMedium"),
+                    (2, "square.grid.2x2.fill", "ShotMosaicCoarse")
+                ]
+                for (level, sym, tip) in strengthSpecs {
+                    let btn = makeIconButton(symbol: sym, tooltip: L10n.text(tip, lang: lang), selected: mosaicStrength == level)
+                    btn.tag = level
+                    btn.target = self
+                    btn.action = #selector(onMosaicStrengthClicked(_:))
+                    stack.addArrangedSubview(btn)
+                }
+            }
+
+            if mosaicMode.usesBrushSize || mosaicMode.usesColor {
+                stack.addArrangedSubview(makeSeparator())
+            }
         }
 
-        // Color swatches (hidden for Mosaic / Eraser)
-        if activeTool != .mosaic && activeTool != .eraser {
-            stack.addArrangedSubview(makeSeparator())
+        // Sizes (Small, Medium, Large)
+        let showSizes = activeTool != .mosaic || mosaicMode.usesBrushSize
+        if showSizes {
+            let curSize = toolStyles[activeTool]?.sizeIndex ?? 1
+            let sizeKeys = ["ShotSizeSmall", "ShotSizeMedium", "ShotSizeLarge"]
+            let diameters: [CGFloat] = [5.5, 9.5, 13.5]
+            for i in 0..<3 {
+                let btn = makeSwatchButton(
+                    color: NSColor(white: 0.16, alpha: 1),
+                    diameter: diameters[i],
+                    selected: curSize == i,
+                    tooltip: L10n.text(sizeKeys[i], lang: lang)
+                )
+                btn.tag = i
+                btn.target = self
+                btn.action = #selector(onSizeClicked(_:))
+                stack.addArrangedSubview(btn)
+            }
+        }
+
+        // Color swatches
+        let showColors = (activeTool != .eraser) && (activeTool != .mosaic || mosaicMode.usesColor)
+        if showColors {
+            if showSizes {
+                stack.addArrangedSubview(makeSeparator())
+            }
             let curColor = toolStyles[activeTool]?.color ?? Self.redColor
             let curHex = Self.toHex(curColor)
             for (idx, color) in paletteColors.enumerated() {
                 let hex = Self.toHex(color)
                 let btn = makeSwatchButton(
                     color: color,
-                    diameter: 14,
+                    diameter: 13.5,
                     selected: curHex == hex,
                     tooltip: hex
                 )
@@ -1112,36 +1288,108 @@ private final class ScreenshotCanvasView: NSView {
         ])
     }
 
-    private func makeIconButton(symbol: String, tooltip: String, selected: Bool = false) -> NSButton {
-        let btn = NSButton()
-        btn.isBordered = false
-        btn.wantsLayer = true
-        btn.layer?.cornerRadius = 4
-        btn.layer?.backgroundColor = selected
-            ? NSColor(srgbRed: 0xD6/255, green: 0xE8/255, blue: 1.0, alpha: 1).cgColor
-            : NSColor.clear.cgColor
-        btn.toolTip = tooltip
-        let cfg = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
+    private func buildTooltipView() {
+        tooltipView.wantsLayer = true
+        tooltipView.layer?.backgroundColor = NSColor(srgbRed: 0x13/255, green: 0x20/255, blue: 0x37/255, alpha: 0.96).cgColor
+        tooltipView.layer?.borderColor = NSColor(srgbRed: 0x52/255, green: 0x6B/255, blue: 0x91/255, alpha: 0.9).cgColor
+        tooltipView.layer?.borderWidth = 1
+        tooltipView.layer?.cornerRadius = 6
+
+        tooltipLabel.font = NSFont.systemFont(ofSize: 11.5, weight: .medium)
+        tooltipLabel.textColor = .white
+        tooltipLabel.lineBreakMode = .byTruncatingTail
+        tooltipLabel.translatesAutoresizingMaskIntoConstraints = false
+        tooltipView.addSubview(tooltipLabel)
+        NSLayoutConstraint.activate([
+            tooltipLabel.leadingAnchor.constraint(equalTo: tooltipView.leadingAnchor, constant: 8),
+            tooltipLabel.trailingAnchor.constraint(equalTo: tooltipView.trailingAnchor, constant: -8),
+            tooltipLabel.topAnchor.constraint(equalTo: tooltipView.topAnchor, constant: 4),
+            tooltipLabel.bottomAnchor.constraint(equalTo: tooltipView.bottomAnchor, constant: -4)
+        ])
+    }
+
+    private func showTooltip(for button: ToolbarIconButton) {
+        let text = button.hoverText
+        guard !text.isEmpty, !toolbarView.isHidden else {
+            tooltipView.isHidden = true
+            return
+        }
+        tooltipLabel.stringValue = text
+        tooltipView.layoutSubtreeIfNeeded()
+        let tipSize = tooltipView.fittingSize
+        let btnRectInCanvas = button.convert(button.bounds, to: self)
+
+        var x = btnRectInCanvas.midX - tipSize.width / 2
+        x = min(max(x, 6), max(6, bounds.width - tipSize.width - 6))
+
+        let gap: CGFloat = 6
+        var y = btnRectInCanvas.minY - tipSize.height - gap
+        // Avoid overlapping optionsBar if it sits above the toolbar, or going off top of screen
+        let wouldHitOptionsAbove = !optionsBarView.isHidden &&
+            button.isDescendant(of: toolbarView) &&
+            optionsBarView.frame.maxY <= toolbarView.frame.minY &&
+            CGRect(x: x, y: y, width: tipSize.width, height: tipSize.height).intersects(optionsBarView.frame)
+        if y < 6 || wouldHitOptionsAbove {
+            y = btnRectInCanvas.maxY + gap
+            if !optionsBarView.isHidden &&
+                button.isDescendant(of: toolbarView) &&
+                optionsBarView.frame.minY >= toolbarView.frame.maxY &&
+                CGRect(x: x, y: y, width: tipSize.width, height: tipSize.height).intersects(optionsBarView.frame) {
+                y = optionsBarView.frame.maxY + gap
+            }
+        }
+        if y + tipSize.height > bounds.height - 6 {
+            y = max(6, btnRectInCanvas.minY - tipSize.height - gap)
+        }
+
+        tooltipView.frame = NSRect(x: x, y: y, width: tipSize.width, height: tipSize.height)
+        tooltipView.isHidden = false
+    }
+
+    private func hideTooltip() {
+        tooltipView.isHidden = true
+    }
+
+    private func makeIconButton(symbol: String, tooltip: String, selected: Bool = false, accented: Bool = false) -> ToolbarIconButton {
+        let btn = ToolbarIconButton()
+        btn.hoverText = tooltip
+        btn.isSelectedStyle = selected
+        btn.isAccentedStyle = accented
+        btn.applyVisualStyle()
+        btn.onHoverChanged = { [weak self] sender, entered in
+            guard let self else { return }
+            if entered {
+                self.showTooltip(for: sender)
+            } else {
+                self.hideTooltip()
+            }
+        }
+        let cfg = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
         btn.image = NSImage(systemSymbolName: symbol, accessibilityDescription: tooltip)?.withSymbolConfiguration(cfg)
-        btn.contentTintColor = selected ? Self.accentColor : NSColor(white: 0.16, alpha: 1)
         btn.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            btn.widthAnchor.constraint(equalToConstant: 32),
-            btn.heightAnchor.constraint(equalToConstant: 30)
+            btn.widthAnchor.constraint(equalToConstant: 27),
+            btn.heightAnchor.constraint(equalToConstant: 27)
         ])
         return btn
     }
 
-    private func makeSwatchButton(color: NSColor, diameter: CGFloat, selected: Bool, tooltip: String) -> NSButton {
-        let btn = NSButton()
-        btn.isBordered = false
-        btn.wantsLayer = true
-        btn.layer?.cornerRadius = 13
-        btn.layer?.borderWidth = selected ? 2 : 0
-        btn.layer?.borderColor = Self.accentColor.cgColor
-        btn.toolTip = tooltip
+    private func makeSwatchButton(color: NSColor, diameter: CGFloat, selected: Bool, tooltip: String) -> ToolbarIconButton {
+        let btn = ToolbarIconButton()
+        btn.hoverText = tooltip
+        btn.isSwatchStyle = true
+        btn.isSelectedStyle = selected
+        btn.applyVisualStyle()
+        btn.onHoverChanged = { [weak self] sender, entered in
+            guard let self else { return }
+            if entered {
+                self.showTooltip(for: sender)
+            } else {
+                self.hideTooltip()
+            }
+        }
 
-        let img = NSImage(size: NSSize(width: 24, height: 24), flipped: false) { rect in
+        let img = NSImage(size: NSSize(width: 22, height: 22), flipped: false) { rect in
             let d = diameter
             let r = NSRect(x: (rect.width - d) / 2, y: (rect.height - d) / 2, width: d, height: d)
             color.setFill()
@@ -1155,8 +1403,8 @@ private final class ScreenshotCanvasView: NSView {
         btn.image = img
         btn.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            btn.widthAnchor.constraint(equalToConstant: 26),
-            btn.heightAnchor.constraint(equalToConstant: 26)
+            btn.widthAnchor.constraint(equalToConstant: 24),
+            btn.heightAnchor.constraint(equalToConstant: 24)
         ])
         return btn
     }
@@ -1164,24 +1412,22 @@ private final class ScreenshotCanvasView: NSView {
     private func makeSeparator() -> NSView {
         let v = NSView()
         v.wantsLayer = true
-        v.layer?.backgroundColor = NSColor(white: 0.74, alpha: 1).cgColor
+        v.layer?.backgroundColor = NSColor(srgbRed: 0xC6/255, green: 0xD3/255, blue: 0xE5/255, alpha: 1).cgColor
         v.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             v.widthAnchor.constraint(equalToConstant: 1),
-            v.heightAnchor.constraint(equalToConstant: 18)
+            v.heightAnchor.constraint(equalToConstant: 16)
         ])
         return v
     }
 
     private func selectTool(_ tool: ScreenshotTool) {
         commitPending()
+        hideTooltip()
         activeTool = tool
         for (candidate, btn) in toolButtons {
-            let isSel = candidate == tool
-            btn.layer?.backgroundColor = isSel
-                ? NSColor(srgbRed: 0xD6/255, green: 0xE8/255, blue: 1.0, alpha: 1).cgColor
-                : NSColor.clear.cgColor
-            btn.contentTintColor = isSel ? Self.accentColor : NSColor(white: 0.16, alpha: 1)
+            btn.isSelectedStyle = (candidate == tool)
+            btn.applyVisualStyle()
         }
         rebuildOptionsBarContents()
         updateToolbarVisibility()
@@ -1193,6 +1439,11 @@ private final class ScreenshotCanvasView: NSView {
         redoButton.isEnabled = history.canRedo
         undoButton.alphaValue = history.canUndo ? 1.0 : 0.35
         redoButton.alphaValue = history.canRedo ? 1.0 : 0.35
+
+        // Scrolling screenshot is disabled once annotations are added (matches MinimalAD v1.0.5)
+        let scrollAllowed = !history.canUndo
+        scrollButton.isEnabled = scrollAllowed
+        scrollButton.alphaValue = scrollAllowed ? 1.0 : 0.35
     }
 
     private func updateToolbarVisibility() {
@@ -1200,7 +1451,10 @@ private final class ScreenshotCanvasView: NSView {
         toolbarView.isHidden = !visible
         let hasOptions = activeTool != .none && activeTool != .colorPicker
         optionsBarView.isHidden = !(visible && hasOptions)
-        guard visible else { return }
+        if !visible {
+            hideTooltip()
+            return
+        }
 
         toolbarView.layoutSubtreeIfNeeded()
         let tbSize = toolbarView.fittingSize
@@ -1268,6 +1522,20 @@ private final class ScreenshotCanvasView: NSView {
         updateToolbarVisibility()
     }
 
+    @objc private func onMosaicModeClicked(_ sender: NSButton) {
+        if let mode = MosaicMode(rawValue: sender.tag) {
+            mosaicMode = mode
+            rebuildOptionsBarContents()
+            updateToolbarVisibility()
+        }
+    }
+
+    @objc private func onMosaicStrengthClicked(_ sender: NSButton) {
+        mosaicStrength = min(max(sender.tag, 0), 2)
+        rebuildOptionsBarContents()
+        updateToolbarVisibility()
+    }
+
     @objc private func onSizeClicked(_ sender: NSButton) {
         toolStyles[activeTool]?.sizeIndex = sender.tag
         if let tf = inlineTextField {
@@ -1288,10 +1556,87 @@ private final class ScreenshotCanvasView: NSView {
         updateToolbarVisibility()
     }
 
-    @objc private func onUndoClicked() { undo() }
-    @objc private func onRedoClicked() { redo() }
-    @objc private func onCopyClicked() { copyAndClose() }
-    @objc private func onSaveClicked() { saveAndClose() }
-    @objc private func onPinClicked() { pinAndClose() }
-    @objc private func onCloseClicked() { onFinish?() }
+    @objc private func onOcrClicked() { hideTooltip(); recognizeText() }
+    @objc private func onScrollClicked() { hideTooltip(); startScrollCapture() }
+    @objc private func onUndoClicked() { hideTooltip(); undo() }
+    @objc private func onRedoClicked() { hideTooltip(); redo() }
+    @objc private func onCopyClicked() { hideTooltip(); copyAndClose() }
+    @objc private func onSaveClicked() { hideTooltip(); saveAndClose() }
+    @objc private func onPinClicked() { hideTooltip(); pinAndClose() }
+    @objc private func onCloseClicked() { hideTooltip(); onFinish?() }
+}
+
+private final class ToolbarIconButton: NSButton {
+    var hoverText: String = ""
+    var isSelectedStyle: Bool = false
+    var isAccentedStyle: Bool = false
+    var isSwatchStyle: Bool = false
+    var onHoverChanged: ((ToolbarIconButton, Bool) -> Void)?
+
+    private var isHovered: Bool = false
+    private var hoverTrackingArea: NSTrackingArea?
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        isBordered = false
+        wantsLayer = true
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let ta = hoverTrackingArea {
+            removeTrackingArea(ta)
+        }
+        let ta = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(ta)
+        hoverTrackingArea = ta
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        isHovered = true
+        applyVisualStyle()
+        onHoverChanged?(self, true)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovered = false
+        applyVisualStyle()
+        onHoverChanged?(self, false)
+    }
+
+    func applyVisualStyle() {
+        let primaryAccent = NSColor(srgbRed: 0x25/255, green: 0x5A/255, blue: 0xDA/255, alpha: 1)
+        if isSwatchStyle {
+            layer?.cornerRadius = 12
+            layer?.borderWidth = isSelectedStyle ? 2 : 0
+            layer?.borderColor = primaryAccent.cgColor
+            layer?.backgroundColor = isHovered
+                ? NSColor(srgbRed: 0xEA/255, green: 0xF0/255, blue: 0xFA/255, alpha: 1).cgColor
+                : NSColor.clear.cgColor
+            return
+        }
+
+        layer?.cornerRadius = 6
+        if isAccentedStyle {
+            layer?.backgroundColor = isHovered
+                ? NSColor(srgbRed: 0x1E/255, green: 0x4E/255, blue: 0xC4/255, alpha: 1).cgColor
+                : primaryAccent.cgColor
+            contentTintColor = .white
+        } else if isSelectedStyle {
+            layer?.backgroundColor = NSColor(srgbRed: 0xDC/255, green: 0xE8/255, blue: 1.0, alpha: 1).cgColor
+            contentTintColor = NSColor(srgbRed: 0x17/255, green: 0x4F/255, blue: 0xC3/255, alpha: 1)
+        } else {
+            layer?.backgroundColor = isHovered
+                ? NSColor(srgbRed: 0xE6/255, green: 0xED/255, blue: 0xF7/255, alpha: 1).cgColor
+                : NSColor.clear.cgColor
+            contentTintColor = NSColor(srgbRed: 0x0F/255, green: 0x17/255, blue: 0x2A/255, alpha: 1)
+        }
+    }
 }

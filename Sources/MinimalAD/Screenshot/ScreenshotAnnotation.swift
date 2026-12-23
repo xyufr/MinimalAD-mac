@@ -24,6 +24,36 @@ enum LineKind: Equatable {
     case polyline
 }
 
+enum MosaicMode: Int, CaseIterable, Equatable {
+    case brush = 0
+    case rectangle = 1
+    case ellipse = 2
+    case blackout = 3
+    case blur = 4
+    case solidRectangle = 5
+    case solidEllipse = 6
+
+    var usesStrength: Bool {
+        self == .brush || self == .rectangle || self == .ellipse || self == .blur
+    }
+
+    var usesBrushSize: Bool {
+        self == .brush
+    }
+
+    var usesColor: Bool {
+        self == .solidRectangle || self == .solidEllipse
+    }
+
+    var isAreaDrag: Bool {
+        self != .brush
+    }
+
+    var supportsSquareSnap: Bool {
+        self == .rectangle || self == .ellipse || self == .solidRectangle || self == .solidEllipse
+    }
+}
+
 /// Immutable annotation items in top-left display-point coordinates.
 /// Rendered identically on screen and when baking the exported CGImage.
 enum ScreenshotAnnotation {
@@ -31,15 +61,14 @@ enum ScreenshotAnnotation {
     case line(points: [CGPoint], arrow: Bool, color: NSColor, width: CGFloat)
     case pencil(points: [CGPoint], color: NSColor, width: CGFloat)
     case marker(points: [CGPoint], color: NSColor, width: CGFloat)
-    case mosaic(points: [CGPoint], width: CGFloat)
+    case mosaic(points: [CGPoint], width: CGFloat, mode: MosaicMode, strength: Int, color: NSColor)
     case eraser(points: [CGPoint], width: CGFloat)
     case text(text: String, origin: CGPoint, color: NSColor, fontSize: CGFloat)
 
     func render(
         in ctx: CGContext,
         canvasSize: CGSize,
-        originalImage: CGImage,
-        mosaicImage: CGImage?
+        display: CapturedDisplay
     ) {
         ctx.saveGState()
         defer { ctx.restoreGState() }
@@ -74,13 +103,13 @@ enum ScreenshotAnnotation {
             guard !points.isEmpty else { return }
             strokePolyline(in: ctx, points: points, color: color.withAlphaComponent(0.40), width: width)
 
-        case let .mosaic(points, width):
-            guard !points.isEmpty, let mosaic = mosaicImage else { return }
-            clipAndDrawImage(in: ctx, points: points, width: width, image: mosaic, canvasSize: canvasSize, nearestNeighbor: true)
+        case let .mosaic(points, width, mode, strength, color):
+            guard !points.isEmpty else { return }
+            renderMosaic(in: ctx, points: points, width: width, mode: mode, strength: strength, color: color, canvasSize: canvasSize, display: display)
 
         case let .eraser(points, width):
             guard !points.isEmpty else { return }
-            clipAndDrawImage(in: ctx, points: points, width: width, image: originalImage, canvasSize: canvasSize, nearestNeighbor: false)
+            clipStrokeAndDrawImage(in: ctx, points: points, width: width, image: display.image, canvasSize: canvasSize, nearestNeighbor: false)
 
         case let .text(text, origin, color, fontSize):
             let font = NSFont.systemFont(ofSize: fontSize, weight: .regular)
@@ -93,6 +122,68 @@ enum ScreenshotAnnotation {
             (text as NSString).draw(at: origin, withAttributes: attrs)
             NSGraphicsContext.restoreGraphicsState()
         }
+    }
+
+    private func renderMosaic(
+        in ctx: CGContext,
+        points: [CGPoint],
+        width: CGFloat,
+        mode: MosaicMode,
+        strength: Int,
+        color: NSColor,
+        canvasSize: CGSize,
+        display: CapturedDisplay
+    ) {
+        if mode == .brush {
+            guard let mosaic = display.mosaicImage(strength: strength) else { return }
+            clipStrokeAndDrawImage(in: ctx, points: points, width: width, image: mosaic, canvasSize: canvasSize, nearestNeighbor: true)
+            return
+        }
+
+        guard points.count >= 2 else { return }
+        let rawRect = CGRect(
+            x: min(points[0].x, points[points.count - 1].x),
+            y: min(points[0].y, points[points.count - 1].y),
+            width: abs(points[points.count - 1].x - points[0].x),
+            height: abs(points[points.count - 1].y - points[0].y)
+        )
+        guard rawRect.width >= 1 && rawRect.height >= 1 else { return }
+
+        // Round outward so antialiased edges cannot leak visible pixels under a blackout/mask.
+        let bounds = CGRect(
+            x: floor(rawRect.minX),
+            y: floor(rawRect.minY),
+            width: ceil(rawRect.maxX) - floor(rawRect.minX),
+            height: ceil(rawRect.maxY) - floor(rawRect.minY)
+        )
+        let isEllipse = (mode == .ellipse || mode == .solidEllipse)
+
+        if mode == .blackout || mode == .solidRectangle || mode == .solidEllipse {
+            let fill = (mode == .blackout) ? NSColor.black : color.withAlphaComponent(1.0)
+            ctx.setFillColor(fill.cgColor)
+            if isEllipse {
+                ctx.fillEllipse(in: bounds)
+            } else {
+                ctx.fill(bounds)
+            }
+            return
+        }
+
+        let isBlur = (mode == .blur)
+        guard let img = isBlur ? display.blurImage(strength: strength) : display.mosaicImage(strength: strength) else {
+            return
+        }
+
+        if isEllipse {
+            ctx.addEllipse(in: bounds)
+            ctx.clip()
+        } else {
+            ctx.clip(to: bounds)
+        }
+        ctx.interpolationQuality = isBlur ? .high : .none
+        ctx.translateBy(x: 0, y: canvasSize.height)
+        ctx.scaleBy(x: 1, y: -1)
+        ctx.draw(img, in: CGRect(origin: .zero, size: canvasSize))
     }
 
     private func renderLine(in ctx: CGContext, points: [CGPoint], arrow: Bool, color: NSColor, width: CGFloat) {
@@ -142,7 +233,7 @@ enum ScreenshotAnnotation {
         ctx.strokePath()
     }
 
-    private func clipAndDrawImage(
+    private func clipStrokeAndDrawImage(
         in ctx: CGContext,
         points: [CGPoint],
         width: CGFloat,
@@ -157,7 +248,6 @@ enum ScreenshotAnnotation {
         ctx.replacePathWithStrokedPath()
         ctx.clip()
 
-        // The caller's context is flipped (top-left origin); unflip locally to draw CGImage upright
         ctx.interpolationQuality = nearestNeighbor ? .none : .high
         ctx.translateBy(x: 0, y: canvasSize.height)
         ctx.scaleBy(x: 1, y: -1)

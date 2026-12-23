@@ -6,6 +6,8 @@ public enum L10n {
         switch lang {
         case .zhCN:
             return zhCN[key] ?? enUS[key] ?? key
+        case .frFR:
+            return frFR[key] ?? enUS[key] ?? key
         case .enUS:
             return enUS[key] ?? key
         }
@@ -14,6 +16,22 @@ public enum L10n {
     public static func format(_ key: String, lang: AppLanguage, _ args: CVarArg...) -> String {
         let template = text(key, lang: lang)
         return String(format: template, arguments: args)
+    }
+
+    public static func languageDisplayName(_ lang: AppLanguage) -> String {
+        switch lang {
+        case .enUS: return "English"
+        case .zhCN: return "简体中文"
+        case .frFR: return "Français"
+        }
+    }
+
+    public static func languageShortCode(_ lang: AppLanguage) -> String {
+        switch lang {
+        case .enUS: return "EN"
+        case .zhCN: return "中文"
+        case .frFR: return "FR"
+        }
     }
 
     private static let enUS: [String: String] = [
@@ -94,11 +112,23 @@ public enum L10n {
 
         // Screenshot
         "BtnScreenshot": "Screenshot",
+        "ShotDragHint": "Drag to select an area",
+        "ShotCancel": "Cancel",
         "ShotShape": "Rectangle / Ellipse",
         "ShotLine": "Arrow / Line / Polyline",
         "ShotPencil": "Pencil",
         "ShotMarker": "Highlighter",
-        "ShotMosaic": "Mosaic",
+        "ShotMosaic": "Mosaic and redaction",
+        "ShotMosaicBrush": "Mosaic brush · Drag to paint",
+        "ShotMosaicRect": "Rectangle mosaic · Hold Shift for a square",
+        "ShotMosaicEllipse": "Ellipse mosaic · Hold Shift for a circle",
+        "ShotBlackout": "Black box · Drag to cover sensitive information",
+        "ShotBlur": "Soft blur · Drag a rectangle and use the grids for strength",
+        "ShotSolidRect": "Solid rectangle · Use the eyedropper to match the background",
+        "ShotSolidEllipse": "Solid ellipse · Hold Shift for a circle",
+        "ShotMosaicFine": "Fine pixels",
+        "ShotMosaicMedium": "Medium pixels",
+        "ShotMosaicCoarse": "Coarse pixels",
         "ShotText": "Text",
         "ShotEraser": "Eraser",
         "ShotPicker": "Color Picker (Click to copy hex)",
@@ -120,6 +150,9 @@ public enum L10n {
         "ShotSave": "Save As...",
         "ShotClose": "Close",
         "ShotSaveTitle": "Save Screenshot",
+        "ShotSaveImage": "Save Image",
+        "ShotSavePdf": "Save PDF",
+        "ShotSaving": "Saving...",
         "ShotColorCopied": "Copied",
         "ShotSettingsTitle": "Screenshot & Annotation Settings",
         "ShotHotkeyLabel": "Global Screenshot Shortcut",
@@ -138,7 +171,57 @@ public enum L10n {
         "ShotPermRelaunch": "Relaunch MinimalAD",
         "ShotPermAlertTitle": "Screen Recording Permission Needed",
         "ShotPermAlertMsg": "1. Open System Settings → Privacy & Security → Screen & System Audio Recording and turn ON the toggle for MinimalAD.\n(If MinimalAD was rebuilt, select the old entry, click '−' to remove it, then add/enable it again.)\n\n2. Click \"Relaunch MinimalAD\" so macOS applies the granted permission.",
-        "ShotFeaturesSummary": "Drag to select • Resize with 8 handles • Shift for square/circle/45° snap • Double-click or Enter to copy • Pin to float on top with scroll zoom."
+        "ShotFeaturesSummary": "Drag to select • Mosaic, blur & solid masks • OCR text recognition (⌘T) • Scrolling screenshot to image/PDF • Pin to float on top with scroll zoom.",
+
+        // OCR
+        "ShotOcr": "Recognize Text",
+        "ShotOcrHint": "Recognize text (⌘T)",
+        "ShotOcrTitle": "Recognized Text",
+        "ShotOcrLanguage": "Language",
+        "ShotOcrLangAuto": "Auto Detect",
+        "ShotOcrRunning": "Recognizing text...",
+        "ShotOcrEmpty": "No text found. Try another language or select a larger area.",
+        "ShotOcrFailedFmt": "Could not recognize text: %@",
+        "ShotOcrCopyAll": "Copy All",
+
+        // Scrolling Screenshot
+        "ShotScroll": "Scrolling Screenshot",
+        "ShotScrollHint": "Scrolling screenshot · Scrolls down and joins one tall picture (not available after annotating)",
+        "ShotScrollRunning": "Scrolling",
+        "ShotScrollRunningHint": "Keep the pointer in the area, or scroll down manually. Press Esc when done.",
+        "ShotScrollManualHint": "Scroll down inside the blue frame with your trackpad or mouse wheel, or drag the bottom handle.",
+        "ShotScrollPaused": "Paused. Move the pointer back into the area.",
+        "ShotScrollAtEnd": "Reached the end",
+        "ShotScrollStopped": "Captured",
+        "ShotScrollFull": "Maximum length",
+        "ShotScrollBroken": "Stopped, no match",
+        "ShotScrollStill": "Did not scroll",
+        "ShotScrollAdjustHint": "Drag the bottom handle or scroll down yourself, then click Done.",
+        "ShotScrollBackHint": "No match here. Scroll back to the last captured part.",
+        "ShotScrollInnerHint": "Only a part inside the page scrolled. Not added.",
+        "ShotScrollPdfHint": "Too long for an image. It will be saved as PDF.",
+        "ShotScrollPdfOnly": "This is too long for an image file, so it is saved as PDF.",
+        "ShotScrollStop": "Stop (Esc)",
+        "ShotScrollDone": "Done (Esc)",
+        "ShotScrollContinue": "Keep Scrolling",
+        "ShotScrollEnableAuto": "Enable Auto-Scroll",
+        "ShotScrollNeedAxHint": "Grant Accessibility for auto-scroll, or scroll down manually inside the blue frame now.",
+        "ShotAxPermTitle": "Accessibility Permission (Auto-Scroll)",
+        "ShotAxPermGranted": "Granted — Auto-scroll enabled",
+        "ShotAxPermDenied": "Optional — Needed for automatic scrolling screenshot",
+        "ShotScrollLimit": "The maximum length was reached. The content after it is missing.",
+        "ShotScrollLost": "The content changed too much to continue, so the picture ends here. Try a taller area or scroll more slowly.",
+        "ShotScrollNotMoved": "The selected area did not auto-scroll. Grant Accessibility permission for auto-scroll, or scroll manually right now.",
+
+        // Update
+        "UpdateCheck": "Check for updates",
+        "UpdateChecking": "Checking...",
+        "UpdateLatest": "Up to date",
+        "UpdateAvailableFmt": "v%@ available",
+        "UpdateOpenRelease": "Download v%@",
+        "UpdateFailedFmt": "Update check failed: %@",
+        "UpdateAutoCheck": "Check for updates automatically",
+        "UpdateAutoCheckHint": "Checks GitHub Releases on startup and once per day."
     ]
 
     private static let zhCN: [String: String] = [
@@ -219,11 +302,23 @@ public enum L10n {
 
         // Screenshot
         "BtnScreenshot": "截图",
+        "ShotDragHint": "拖动鼠标选择截图区域",
+        "ShotCancel": "取消",
         "ShotShape": "矩形 / 椭圆",
         "ShotLine": "箭头 / 直线 / 折线",
         "ShotPencil": "画笔",
         "ShotMarker": "荧光笔",
-        "ShotMosaic": "马赛克",
+        "ShotMosaic": "马赛克与遮挡",
+        "ShotMosaicBrush": "马赛克画笔 · 拖动涂抹",
+        "ShotMosaicRect": "矩形马赛克 · 按住 Shift 画正方形",
+        "ShotMosaicEllipse": "椭圆马赛克 · 按住 Shift 画圆形",
+        "ShotBlackout": "实心黑块 · 拖动遮挡敏感信息",
+        "ShotBlur": "柔化模糊 · 拖出矩形，网格调节强度",
+        "ShotSolidRect": "纯色矩形 · 可用取色器匹配背景",
+        "ShotSolidEllipse": "纯色椭圆 · 按住 Shift 画圆形",
+        "ShotMosaicFine": "细颗粒",
+        "ShotMosaicMedium": "中颗粒",
+        "ShotMosaicCoarse": "粗颗粒",
         "ShotText": "文字",
         "ShotEraser": "橡皮擦",
         "ShotPicker": "取色器（单击复制色值）",
@@ -245,6 +340,9 @@ public enum L10n {
         "ShotSave": "另存为...",
         "ShotClose": "关闭",
         "ShotSaveTitle": "保存截图",
+        "ShotSaveImage": "保存图片",
+        "ShotSavePdf": "保存 PDF",
+        "ShotSaving": "正在保存...",
         "ShotColorCopied": "已复制",
         "ShotSettingsTitle": "截图与标注设置",
         "ShotHotkeyLabel": "全局截图快捷键",
@@ -263,6 +361,246 @@ public enum L10n {
         "ShotPermRelaunch": "重启 MinimalAD",
         "ShotPermAlertTitle": "需要开启屏幕录制权限",
         "ShotPermAlertMsg": "1. 请在「系统设置 → 隐私与安全性 → 录屏与系统录音」中将 MinimalAD 右侧开关打开。\n（如果重新构建过应用，请先选中旧条目点左下角「−」移除，再重新开启开关。）\n\n2. 开启后点击下方「重启 MinimalAD」，macOS 才会对当前进程生效。",
-        "ShotFeaturesSummary": "拖动框选 • 8 个控制点调整 • Shift 绘制正方形/正圆/45° 吸附 • 双击或回车复制 • 钉图置顶并支持滚轮缩放。"
+        "ShotFeaturesSummary": "拖动框选 • 马赛克/模糊/纯色遮挡 • 识别文字 (⌘T) • 滚动长截屏保存图片或 PDF • 钉图置顶支持滚轮缩放。",
+
+        // OCR
+        "ShotOcr": "识别文字",
+        "ShotOcrHint": "识别文字 (⌘T)",
+        "ShotOcrTitle": "识别结果",
+        "ShotOcrLanguage": "识别语言",
+        "ShotOcrLangAuto": "自动识别",
+        "ShotOcrRunning": "正在识别文字...",
+        "ShotOcrEmpty": "没有识别到文字。可以换一种语言，或选择更大的区域。",
+        "ShotOcrFailedFmt": "无法识别文字：%@",
+        "ShotOcrCopyAll": "复制全部",
+
+        // Scrolling Screenshot
+        "ShotScroll": "滚动截屏",
+        "ShotScrollHint": "滚动截屏 · 向下滚动并拼成长图（添加标注后不可用）",
+        "ShotScrollRunning": "正在滚动截屏",
+        "ShotScrollRunningHint": "请把鼠标留在选区内，或手动向下滚动，完成后按 Esc",
+        "ShotScrollManualHint": "请在蓝框内使用触控板或滚轮缓慢向下滚动，或拖动下边缘手柄",
+        "ShotScrollPaused": "已暂停，把鼠标移回选区继续",
+        "ShotScrollAtEnd": "已到底",
+        "ShotScrollStopped": "已截取",
+        "ShotScrollFull": "已达到最大长度",
+        "ShotScrollBroken": "内容接不上，已停下",
+        "ShotScrollStill": "选区没有滚动",
+        "ShotScrollAdjustHint": "可拖动下边缘手柄调整，或自己向下滚动，完成后点击完成",
+        "ShotScrollBackHint": "这里接不上，请滚回刚才截到的位置",
+        "ShotScrollInnerHint": "只有页面里的一小块在滚动，没有截取",
+        "ShotScrollPdfHint": "内容较长，将保存为 PDF",
+        "ShotScrollPdfOnly": "内容超过图片的最大长度，已转为 PDF。",
+        "ShotScrollStop": "停止 (Esc)",
+        "ShotScrollDone": "完成 (Esc)",
+        "ShotScrollContinue": "继续自动滚动",
+        "ShotScrollEnableAuto": "开启自动滚动",
+        "ShotScrollNeedAxHint": "授权「辅助功能」即可自动滚动；现在也可直接在蓝框内手动向下滚动",
+        "ShotAxPermTitle": "辅助功能权限（自动滚动截屏）",
+        "ShotAxPermGranted": "已授权 — 支持自动滚动",
+        "ShotAxPermDenied": "可选 — 自动滚动长截屏需要此权限",
+        "ShotScrollLimit": "已达到最大长度，后面的内容没有截取。",
+        "ShotScrollLost": "内容变化太大，无法继续拼接，图片只到这里为止。可以尝试放慢滚动速度或避开动画。",
+        "ShotScrollNotMoved": "未能自动滚动选区（若需自动滚动请在辅助功能中授权），你也可以直接在框内手动滚动。",
+
+        // Update
+        "UpdateCheck": "检查更新",
+        "UpdateChecking": "正在检查更新...",
+        "UpdateLatest": "已是最新版本",
+        "UpdateAvailableFmt": "发现新版本 v%@",
+        "UpdateOpenRelease": "下载 v%@",
+        "UpdateFailedFmt": "检查更新失败：%@",
+        "UpdateAutoCheck": "自动检查更新",
+        "UpdateAutoCheckHint": "启动后向 GitHub 查询最新版本，之后每天一次。"
+    ]
+
+    private static let frFR: [String: String] = [
+        // App & Header
+        "AppTitle": "MinimalAD — Moniteur de performances et capture pour macOS",
+        "HeaderSubtitle": "Télémétrie native légère et annotations",
+        "ThemeLight": "Clair",
+        "ThemeSunny": "Ensoleillé",
+        "ThemeDark": "Sombre",
+        "TabPerfMonitor": "Performances",
+        "TabScreenshot": "Capture d’écran",
+        "FooterReady": "Prêt — Natif Swift/AppKit, sans superflu, toutes les données restent locales.",
+
+        // Menu Bar & Context Menu
+        "MenuScreenshot": "Faire une capture d’écran",
+        "MenuOpenDetail": "Panneau détaillé des performances",
+        "MenuModeCompact": "Affichage : compact",
+        "MenuModeStandard": "Affichage : standard (barres)",
+        "MenuModeGraph": "Affichage : graphique (courbe)",
+        "MenuPlaceMenuBar": "Position : barre des menus",
+        "MenuPlaceFloating": "Position : fenêtre flottante",
+        "MenuPlaceIconOnly": "Position : icône uniquement",
+        "MenuResetPos": "Réinitialiser la position flottante",
+        "MenuActivityMonitor": "Ouvrir le Moniteur d’activité",
+        "MenuSettings": "Préférences...",
+        "MenuQuit": "Quitter MinimalAD",
+
+        // Flyout
+        "PerfFlyoutTitle": "Moniteur de performances",
+        "PerfFlyoutPin": "Épingler",
+        "PerfFlyoutPinTip": "Garder le panneau ouvert",
+        "PerfPerCoreTitle": "Utilisation par cœur du CPU",
+        "PerfTopProcsTitle": "Top 10 des processus",
+        "PerfBtnActivityMonitor": "Moniteur d’activité",
+        "PerfBtnOpenSettings": "Paramètres",
+        "PerfCpu24hFmt": "Moy. 24 h : %.1f%%  •  Max. 24 h : %.1f%%",
+        "PerfNoSpikesFmt": "Aucun pic CPU enregistré (seuil : >=%.0f%% pendant %ds).",
+        "PerfLastSpikeFmt": "Dernier pic %@ : %.0fs (max. %.1f%%) • Dév. : %@",
+        "PerfNoDevCorr": "Aucun",
+        "PerfAlertTitle": "Utilisation élevée du CPU",
+        "PerfAlertBodyFmt": "CPU élevé en continu (max. %.1f%%) pendant %.0fs.",
+
+        // Settings - Performance
+        "PerfSetTitle": "Moniteur de performances de la barre des menus",
+        "PerfSetDesc": "Mesures natives Darwin / Mach / IOKit (CPU, RAM, GPU, SSD, NET, App). Sans sous-processus, faible consommation.",
+        "PerfSetEnable": "Activer le moniteur de performances",
+        "PerfSetAutoStart": "Ouvrir au démarrage de macOS",
+        "PerfSetPlacementLabel": "Position :",
+        "PerfSetDisplayModeLabel": "Affichage :",
+        "PerfSetThemeLabel": "Thème du panneau :",
+        "PerfSetIntervalLabel": "Actualisation :",
+        "PerfSetRetentionLabel": "Historique :",
+        "PerfSetMetricsTitle": "Mesures visibles et ordre",
+        "PerfSetMetricsHint": "Choisissez les mesures affichées dans la barre des menus ou la fenêtre flottante.",
+        "PerfBtnMoveUp": "Monter",
+        "PerfBtnMoveDown": "Descendre",
+        "PerfSetStyleTitle": "Apparence et couleurs des seuils",
+        "PerfSetFontSizeLabel": "Taille :",
+        "PerfSetSpacingLabel": "Espacement :",
+        "PerfSetColorLow": "Vert (0-49%) :",
+        "PerfSetColorMed": "Jaune (50-69%) :",
+        "PerfSetColorHigh": "Orange (70-89%) :",
+        "PerfSetColorCrit": "Rouge (90-100%) :",
+        "PerfSetAlertTitle": "Alerte et journal des pics CPU",
+        "PerfSetAlertEnable": "Envoyer une notification macOS si le CPU reste élevé",
+        "PerfSetThresholdLabel": "Seuil CPU (%) :",
+        "PerfSetDurationLabel": "Durée (s) :",
+        "PerfBtnOpenPanel": "Ouvrir le panneau détaillé",
+        "PerfBtnExportCsv": "Exporter l’historique (CSV)",
+        "PerfBtnRestoreDefault": "Rétablir par défaut",
+        "PerfBtnClearSpikes": "Effacer le journal",
+        "PerfExportedCsvFmt": "Historique exporté vers %@",
+        "PerfExportCsvTitle": "Exporter l’historique des performances (CSV)",
+        "PerfPlaceMenuBar": "Barre des menus",
+        "PerfPlaceFloating": "Fenêtre flottante",
+        "PerfPlaceIconOnly": "Icône uniquement",
+        "PerfThemeAuto": "Suivre le thème de l’app",
+
+        // Screenshot
+        "BtnScreenshot": "Capture d’écran",
+        "ShotDragHint": "Faites glisser pour sélectionner une zone",
+        "ShotCancel": "Annuler",
+        "ShotShape": "Rectangle / ellipse",
+        "ShotLine": "Flèche / ligne / polyligne",
+        "ShotPencil": "Crayon",
+        "ShotMarker": "Surligneur",
+        "ShotMosaic": "Mosaïque et masquage",
+        "ShotMosaicBrush": "Pinceau mosaïque · Faites glisser pour peindre",
+        "ShotMosaicRect": "Mosaïque rectangulaire · Maintenez Maj pour un carré",
+        "ShotMosaicEllipse": "Mosaïque elliptique · Maintenez Maj pour un cercle",
+        "ShotBlackout": "Cache noir · Faites glisser pour masquer des informations sensibles",
+        "ShotBlur": "Flou léger · Tracez un rectangle ; les grilles règlent l’intensité",
+        "ShotSolidRect": "Rectangle plein · Utilisez la pipette pour reprendre la couleur du fond",
+        "ShotSolidEllipse": "Ellipse pleine · Maintenez Maj pour un cercle",
+        "ShotMosaicFine": "Pixels fins",
+        "ShotMosaicMedium": "Pixels moyens",
+        "ShotMosaicCoarse": "Gros pixels",
+        "ShotText": "Texte",
+        "ShotEraser": "Gomme",
+        "ShotPicker": "Pipette (cliquez pour copier le code couleur)",
+        "ShotUndo": "Annuler (⌘Z)",
+        "ShotRedo": "Rétablir (⇧⌘Z)",
+        "ShotCopyHint": "Copier (Entrée / ⌘C)",
+        "ShotSaveHint": "Enregistrer (⌘S)",
+        "ShotPin": "Épingler à l’écran",
+        "ShotCloseHint": "Fermer (Échap)",
+        "ShotRectangle": "Rectangle",
+        "ShotEllipse": "Ellipse",
+        "ShotArrow": "Flèche",
+        "ShotStraight": "Ligne",
+        "ShotPolyline": "Flèche à plusieurs segments (cliquez, double-cliquez pour terminer)",
+        "ShotSizeSmall": "Petit",
+        "ShotSizeMedium": "Moyen",
+        "ShotSizeLarge": "Grand",
+        "ShotCopy": "Copier",
+        "ShotSave": "Enregistrer sous...",
+        "ShotClose": "Fermer",
+        "ShotSaveTitle": "Enregistrer la capture",
+        "ShotSaveImage": "Enregistrer l’image",
+        "ShotSavePdf": "Enregistrer en PDF",
+        "ShotSaving": "Enregistrement...",
+        "ShotColorCopied": "Copié",
+        "ShotSettingsTitle": "Paramètres de capture et d’annotation",
+        "ShotHotkeyLabel": "Raccourci global de capture",
+        "ShotHotkeyHint": "Cliquez dans la zone et appuyez sur le raccourci souhaité (ex. ⌥⌘A, ⌃⇧A ou F1–F20).",
+        "ShotHotkeyClickToRecord": "Appuyez sur un raccourci...",
+        "ShotHotkeyDefault": "Réinitialiser (⌥⌘A)",
+        "ShotHotkeyF1": "Utiliser F1",
+        "ShotHotkeyNotAllowed": "Utilisez une touche de fonction (F1–F20) ou ⌘ / ⌥ / ⌃ avec une lettre ou un chiffre.",
+        "ShotHotkeyInUse": "Ce raccourci est déjà utilisé par un autre programme.",
+        "ShotHotkeyActive": "Raccourci global actif",
+        "ShotPermTitle": "Autorisation d’enregistrement de l’écran",
+        "ShotPermGranted": "Accordée — Prêt à capturer",
+        "ShotPermDenied": "Requise pour capturer le contenu de l’écran",
+        "ShotPermOpenSettings": "Ouvrir Réglages Système",
+        "ShotPermRequest": "Demander l’autorisation",
+        "ShotPermRelaunch": "Relancer MinimalAD",
+        "ShotPermAlertTitle": "Autorisation d’enregistrement de l’écran requise",
+        "ShotPermAlertMsg": "1. Ouvrez Réglages Système → Confidentialité et sécurité → Enregistrement de l’écran et de l’audio système et activez MinimalAD.\n(Après une recompilation, supprimez l’ancienne entrée avec « − » puis réactivez-la.)\n\n2. Cliquez sur « Relancer MinimalAD » pour appliquer l’autorisation.",
+        "ShotFeaturesSummary": "Glisser pour sélectionner • Mosaïque, flou et caches pleins • OCR (⌘T) • Capture défilante en image/PDF • Épinglage avec zoom à la molette.",
+
+        // OCR
+        "ShotOcr": "Reconnaître le texte",
+        "ShotOcrHint": "Reconnaître le texte (⌘T)",
+        "ShotOcrTitle": "Texte reconnu",
+        "ShotOcrLanguage": "Langue",
+        "ShotOcrLangAuto": "Détection automatique",
+        "ShotOcrRunning": "Reconnaissance du texte...",
+        "ShotOcrEmpty": "Aucun texte trouvé. Essayez une autre langue ou sélectionnez une zone plus grande.",
+        "ShotOcrFailedFmt": "Impossible de reconnaître le texte : %@",
+        "ShotOcrCopyAll": "Tout copier",
+
+        // Scrolling Screenshot
+        "ShotScroll": "Capture avec défilement",
+        "ShotScrollHint": "Capture avec défilement · Fait défiler vers le bas et assemble une longue image (indisponible après une annotation)",
+        "ShotScrollRunning": "Défilement en cours",
+        "ShotScrollRunningHint": "Gardez le pointeur dans la zone ou faites défiler manuellement. Échap pour terminer.",
+        "ShotScrollManualHint": "Faites défiler vers le bas dans le cadre bleu au trackpad ou à la molette, ou tirez la poignée du bas.",
+        "ShotScrollPaused": "En pause. Replacez le pointeur dans la zone.",
+        "ShotScrollAtEnd": "Fin atteinte",
+        "ShotScrollStopped": "Capturé",
+        "ShotScrollFull": "Longueur maximale",
+        "ShotScrollBroken": "Arrêté, raccord impossible",
+        "ShotScrollStill": "Aucun défilement",
+        "ShotScrollAdjustHint": "Tirez la poignée du bas ou faites défiler vous-même, puis cliquez sur Terminer.",
+        "ShotScrollBackHint": "Raccord impossible. Revenez à la dernière partie.",
+        "ShotScrollInnerHint": "Seule une partie de la page a défilé. Rien n’a été ajouté.",
+        "ShotScrollPdfHint": "Trop long pour une image. Sera enregistré en PDF.",
+        "ShotScrollPdfOnly": "Le contenu est trop long pour une image : il sera enregistré en PDF.",
+        "ShotScrollStop": "Arrêter (Échap)",
+        "ShotScrollDone": "Terminer (Échap)",
+        "ShotScrollContinue": "Continuer",
+        "ShotScrollEnableAuto": "Activer le défilement auto",
+        "ShotScrollNeedAxHint": "Autorisez l’Accessibilité pour le défilement auto, ou faites défiler manuellement dans le cadre bleu.",
+        "ShotAxPermTitle": "Autorisation d’accessibilité (défilement auto)",
+        "ShotAxPermGranted": "Accordée — Défilement auto actif",
+        "ShotAxPermDenied": "Optionnel — Requis pour le défilement automatique",
+        "ShotScrollLimit": "La longueur maximale est atteinte. La suite du contenu n’a pas été capturée.",
+        "ShotScrollLost": "Le contenu a trop changé pour continuer : l’image s’arrête ici. Essayez une zone plus haute ou faites défiler plus lentement.",
+        "ShotScrollNotMoved": "La zone sélectionnée n’a pas défilé automatiquement. Faites défiler manuellement dans le cadre bleu.",
+
+        // Update
+        "UpdateCheck": "Vérifier les mises à jour",
+        "UpdateChecking": "Vérification...",
+        "UpdateLatest": "À jour",
+        "UpdateAvailableFmt": "v%@ disponible",
+        "UpdateOpenRelease": "Télécharger v%@",
+        "UpdateFailedFmt": "Échec de la vérification : %@",
+        "UpdateAutoCheck": "Vérifier automatiquement les mises à jour",
+        "UpdateAutoCheckHint": "Interroge GitHub Releases au démarrage puis une fois par jour."
     ]
 }
