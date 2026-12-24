@@ -4,6 +4,8 @@
 
 **MinimalAD for macOS** is the native macOS companion aligned with [MinimalAD](https://github.com/xyufr/MinimalAD) **v1.0.8**, built with **Swift 6 + AppKit + SwiftUI + Darwin/Mach/IOKit/ScreenCaptureKit/Vision/Security**, focusing on **Real-Time Performance Monitoring**, **Screenshot & Scrolling Capture**, **Startup Programs**, and **Safe System Cleanup**.
 
+![MinimalAD for macOS Overview](docs/images/minimalad-mac-overview.jpg)
+
 - **Zero Bloat, Pure Native**: No Electron, no WebView, zero third-party dependencies, zero ads; everything stays local.
 - **Menu Bar & Floating HUD Performance Monitor**:
   - Reads telemetry natively from Mach `host_processor_info` / `host_statistics64`, IOKit (`IOAccelerator` / `IOBlockStorageDriver`), `sysctl NET_RT_IFLIST2` (64-bit network counters), and `libproc` (`proc_pid_rusage`) with zero subprocesses.

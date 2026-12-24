@@ -4,6 +4,8 @@
 
 **MinimalAD for macOS** 是 [MinimalAD](https://github.com/xyufr/MinimalAD)（已对齐至 **v1.0.8**）的原生 macOS 版本，基于 **Swift 6 + AppKit + SwiftUI + Darwin/Mach/IOKit/ScreenCaptureKit/Vision/Security** 开发，聚焦于 **系统实时性能监控**、**截图标注与滚动长截屏**、**开机启动项管理** 与 **系统垃圾安全清理**。
 
+![MinimalAD for macOS 界面预览](docs/images/minimalad-mac-overview.jpg)
+
 - **零膨胀、原生轻量**：无 Electron、无 WebView、无第三方依赖、无广告，所有数据仅保留在本机。
 - **菜单栏实时性能监控（Menu Bar / Floating HUD）**：
   - 原生调用 Mach `host_processor_info` / `host_statistics64`、IOKit (`IOAccelerator` / `IOBlockStorageDriver`)、`sysctl NET_RT_IFLIST2`（64 位网卡计数器）与 `libproc`（`proc_pid_rusage`），**零子进程调用**、无需管理员权限。
