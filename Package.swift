@@ -24,6 +24,7 @@ let package = Package(
                 .linkedFramework("IOKit"),
                 .linkedFramework("Foundation"),
                 .linkedFramework("CryptoKit"),
+                .linkedFramework("Security"),
                 .linkedLibrary("z")
             ]
         ),

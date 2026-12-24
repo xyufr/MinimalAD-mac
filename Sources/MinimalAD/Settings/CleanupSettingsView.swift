@@ -390,35 +390,27 @@ struct CleanupSettingsView: View {
         }
 
         let lang = store.config.language
-        let results = await Task.detached(priority: .userInitiated) { () -> [CleanupResult] in
-            var output: [CleanupResult] = []
-            for cat in categories {
-                if flag.isCancelled {
-                    output.append(CleanupResult(category: cat, status: .cancelled))
-                    continue
-                }
-                let roots = CleanupCatalog.roots(for: cat)
-                let runner = CleanupRun(
+        var output: [CleanupResult] = []
+        for cat in categories {
+            if flag.isCancelled {
+                output.append(CleanupResult(category: cat, status: .cancelled))
+                continue
+            }
+            let catName = L10n.text("CleanupName_\(cat.rawValue)", lang: lang)
+            let fmtKey = delete ? "CleanupCleaningFmt" : "CleanupScanningFmt"
+            progressText = L10n.format(fmtKey, lang: lang, catName, formatBytes(0), "0")
+            let roots = CleanupCatalog.roots(for: cat)
+            let result = await Task.detached(priority: .userInitiated) {
+                CleanupRun(
                     category: cat,
                     delete: delete,
                     now: Date(),
-                    progress: { partial in
-                        let catName = L10n.text("CleanupName_\(cat.rawValue)", lang: lang)
-                        let fmtKey = delete ? "CleanupCleaningFmt" : "CleanupScanningFmt"
-                        let sizeStr = ByteCountFormatter.string(fromByteCount: partial.bytes, countStyle: .file)
-                        let filesStr = NumberFormatter.localizedString(from: NSNumber(value: partial.files), number: .decimal)
-                        let text = L10n.format(fmtKey, lang: lang, catName, sizeStr, filesStr)
-                        Task { @MainActor in
-                            self.progressText = text
-                        }
-                    },
                     isCancelled: { flag.isCancelled }
-                )
-                output.append(runner.execute(roots: roots))
-            }
-            return output
-        }.value
+                ).execute(roots: roots)
+            }.value
+            output.append(result)
+        }
 
-        return results
+        return output
     }
 }

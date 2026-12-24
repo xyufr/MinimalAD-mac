@@ -204,21 +204,20 @@ private struct ScrollResultView: View {
         isSaving = true
         statusText = store.t("ShotSaving")
         let s = stitcher
-        Task.detached(priority: .userInitiated) {
-            let ok: Bool
-            do {
-                try ScrollPictureHelper.writePdf(s, to: url)
-                ok = true
-            } catch {
-                ok = false
-            }
-            await MainActor.run {
-                isSaving = false
-                if ok {
-                    onClose()
-                } else {
-                    statusText = "\(s.width) × \(s.height)"
+        Task { @MainActor in
+            let ok = await Task.detached(priority: .userInitiated) { () -> Bool in
+                do {
+                    try ScrollPictureHelper.writePdf(s, to: url)
+                    return true
+                } catch {
+                    return false
                 }
+            }.value
+            isSaving = false
+            if ok {
+                onClose()
+            } else {
+                statusText = "\(s.width) × \(s.height)"
             }
         }
     }
