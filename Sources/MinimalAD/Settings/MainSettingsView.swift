@@ -24,6 +24,8 @@ struct MainSettingsView: View {
             HStack(spacing: 6) {
                 tabButton(index: 0, title: store.t("TabPerfMonitor"), icon: "gauge.with.dots.needle.33percent", pal: pal)
                 tabButton(index: 1, title: store.t("TabScreenshot"), icon: "camera.viewfinder", pal: pal)
+                tabButton(index: 2, title: store.t("TabStartup"), icon: "power.circle", pal: pal)
+                tabButton(index: 3, title: store.t("TabCleanup"), icon: "sparkles", pal: pal)
                 Spacer()
             }
             .padding(.horizontal, 16)
@@ -33,15 +35,26 @@ struct MainSettingsView: View {
             Divider().overlay(pal.borderSubtle)
 
             // Content
-            ScrollView(.vertical, showsIndicators: true) {
-                VStack(spacing: 12) {
-                    if selectedTab == 0 {
-                        performanceSettingsTab(pal: pal)
-                    } else {
-                        screenshotSettingsTab(pal: pal)
+            Group {
+                if selectedTab == 2 {
+                    StartupSettingsView(store: store)
+                        .padding(16)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                } else {
+                    ScrollView(.vertical, showsIndicators: true) {
+                        VStack(spacing: 12) {
+                            switch selectedTab {
+                            case 0:
+                                performanceSettingsTab(pal: pal)
+                            case 1:
+                                screenshotSettingsTab(pal: pal)
+                            default:
+                                CleanupSettingsView(store: store)
+                            }
+                        }
+                        .padding(16)
                     }
                 }
-                .padding(16)
             }
             .background(pal.bgPrimary)
 
@@ -128,11 +141,11 @@ struct MainSettingsView: View {
                     Image(systemName: "camera.viewfinder")
                     Text("\(store.t("BtnScreenshot")) (\(store.config.screenshotHotkey.displayText))")
                 }
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(pal.onAccent)
-                .padding(.horizontal, 12)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(pal.secondaryButtonFg)
+                .padding(.horizontal, 10)
                 .padding(.vertical, 6)
-                .background(RoundedRectangle(cornerRadius: 7).fill(pal.accentPrimary))
+                .background(RoundedRectangle(cornerRadius: 7).fill(pal.secondaryButtonBg))
             }
             .buttonStyle(.plain)
 

@@ -2,6 +2,7 @@ import Foundation
 import AppKit
 import CoreGraphics
 import ScreenCaptureKit
+import MinimalADCore
 
 final class CapturedDisplay {
     let screen: NSScreen
@@ -222,6 +223,58 @@ enum ScreenCaptureService {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
             NSWorkspace.shared.open(url)
         }
+    }
+
+    /// Returns the on-screen top-left global CG bounds of the frontmost app's main window, if suitable for pre-selection.
+    static func activeWindowGlobalBounds() -> CGRect? {
+        guard let frontApp = NSWorkspace.shared.frontmostApplication else { return nil }
+        let myPid = ProcessInfo.processInfo.processIdentifier
+        let targetPid = frontApp.processIdentifier
+        guard targetPid != myPid else { return nil }
+        if frontApp.bundleIdentifier == "com.apple.finder" {
+            // Skip Finder desktop background windows; normal Finder windows at layer 0 are allowed below.
+        }
+
+        let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+        guard let infoList = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else {
+            return nil
+        }
+
+        for info in infoList {
+            guard let ownerPid = info[kCGWindowOwnerPID as String] as? pid_t,
+                  ownerPid == targetPid else {
+                continue
+            }
+            let layer = (info[kCGWindowLayer as String] as? Int) ?? 0
+            guard layer == 0 else { continue }
+            let alpha = (info[kCGWindowAlpha as String] as? Double) ?? 1.0
+            guard alpha > 0.05 else { continue }
+            guard let boundsDict = info[kCGWindowBounds as String] as? NSDictionary,
+                  let rect = CGRect(dictionaryRepresentation: boundsDict),
+                  rect.width >= 40, rect.height >= 40 else {
+                continue
+            }
+            return rect
+        }
+        return nil
+    }
+
+    /// Converts a CG global top-left rectangle into display-local top-left `PixelRect` if it meaningfully overlaps `display`.
+    static func localSelection(fromGlobalRect globalRect: CGRect, on display: CapturedDisplay) -> PixelRect? {
+        let dispBounds = CGDisplayBounds(display.displayID)
+        let clipped = globalRect.intersection(dispBounds)
+        guard !clipped.isNull, clipped.width >= 24, clipped.height >= 24 else { return nil }
+        let localX = clipped.origin.x - dispBounds.origin.x
+        let localY = clipped.origin.y - dispBounds.origin.y
+        let canvasBounds = PixelRect(x: 0, y: 0, width: Int(display.screen.frame.width), height: Int(display.screen.frame.height))
+        let result = SelectionGeometry.fromPoints(
+            x1: localX,
+            y1: localY,
+            x2: localX + clipped.width,
+            y2: localY + clipped.height,
+            bounds: canvasBounds
+        )
+        return (result.width >= 24 && result.height >= 24) ? result : nil
     }
 
     static func captureAllDisplays() async throws -> [CapturedDisplay] {

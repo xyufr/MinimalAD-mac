@@ -20,7 +20,13 @@ final class ScreenshotOverlayController: NSObject {
     var onScrollRequested: ((CapturedDisplay, CGRect) -> Void)?
     var onDismissAll: (() -> Void)?
 
-    init(display: CapturedDisplay, lang: AppLanguage) {
+    init(
+        display: CapturedDisplay,
+        lang: AppLanguage,
+        suggestedSelection: PixelRect? = nil,
+        initialChoices: ToolChoices = ToolChoices(),
+        onChoicesChanged: ((ToolChoices) -> Void)? = nil
+    ) {
         self.display = display
         self.lang = lang
 
@@ -39,7 +45,13 @@ final class ScreenshotOverlayController: NSObject {
         p.acceptsMouseMovedEvents = true
         self.panel = p
 
-        self.canvasView = ScreenshotCanvasView(display: display, lang: lang)
+        self.canvasView = ScreenshotCanvasView(
+            display: display,
+            lang: lang,
+            suggestedSelection: suggestedSelection,
+            initialChoices: initialChoices,
+            onChoicesChanged: onChoicesChanged
+        )
         super.init()
 
         canvasView.frame = NSRect(origin: .zero, size: frame.size)
@@ -129,6 +141,8 @@ private final class ScreenshotCanvasView: NSView {
 
     private var history = UndoHistory<ScreenshotAnnotation>()
     private var selection: PixelRect = .zero
+    /// Pre-selected active window when overlay opened; cleared once user annotates or changes selection.
+    private var suggestedSelection: PixelRect = .zero
     private var dragStartSelection: PixelRect = .zero
     private var dragMode: DragMode = .none
     private var dragEdges: SelectionEdge = .none
@@ -140,6 +154,12 @@ private final class ScreenshotCanvasView: NSView {
     private var mosaicMode: MosaicMode = .brush
     private var mosaicStrength: Int = 1 // 0 Fine, 1 Medium, 2 Coarse
     private var toolStyles: [ScreenshotTool: ToolStyle] = [:]
+    private var choices: ToolChoices
+    private let onChoicesChanged: ((ToolChoices) -> Void)?
+
+    private var isSuggestedSelection: Bool {
+        !selection.isEmpty && selection == suggestedSelection
+    }
 
     private var currentPoints: [CGPoint] = []
     private var drawingPolyline: Bool = false
@@ -168,9 +188,19 @@ private final class ScreenshotCanvasView: NSView {
         PixelRect(x: 0, y: 0, width: Int(bounds.width), height: Int(bounds.height))
     }
 
-    init(display: CapturedDisplay, lang: AppLanguage) {
+    init(
+        display: CapturedDisplay,
+        lang: AppLanguage,
+        suggestedSelection: PixelRect? = nil,
+        initialChoices: ToolChoices = ToolChoices(),
+        onChoicesChanged: ((ToolChoices) -> Void)? = nil
+    ) {
         self.display = display
         self.lang = lang
+        var normalized = initialChoices
+        normalized.normalize()
+        self.choices = normalized
+        self.onChoicesChanged = onChoicesChanged
         super.init(frame: NSRect(origin: .zero, size: display.screen.frame.size))
 
         for tool in ScreenshotTool.allCases {
@@ -185,6 +215,7 @@ private final class ScreenshotCanvasView: NSView {
             toolStyles[tool] = ToolStyle(color: defaultColor)
         }
 
+        applySavedChoices()
         buildToolbar()
         buildOptionsBar()
         buildTooltipView()
@@ -194,6 +225,53 @@ private final class ScreenshotCanvasView: NSView {
         toolbarView.isHidden = true
         optionsBarView.isHidden = true
         tooltipView.isHidden = true
+
+        if let area = suggestedSelection, area.width >= 24, area.height >= 24 {
+            self.suggestedSelection = area
+            self.selection = area
+            updateToolbarVisibility()
+        }
+    }
+
+    private func applySavedChoices() {
+        for tool in ScreenshotTool.allCases {
+            let key = tool.rawValue
+            if let size = choices.sizes[key], (0...2).contains(size) {
+                toolStyles[tool]?.sizeIndex = size
+            }
+            if let hex = choices.colors[key], let color = Self.colorFromHex(hex) {
+                toolStyles[tool]?.color = color
+                if paletteColors.count == fixedColorCount &&
+                    !paletteColors.contains(where: { Self.toHex($0) == hex.uppercased() }) {
+                    paletteColors.append(color)
+                }
+            }
+        }
+        if let rawShape = choices.shapeKind, let kind = ShapeKind(rawValue: rawShape) {
+            shapeKind = kind
+        }
+        if let rawLine = choices.lineKind, let kind = LineKind(rawValue: rawLine) {
+            lineKind = kind
+        }
+        if let rawMosaic = choices.mosaicKind, let mode = MosaicMode(rawValue: rawMosaic) {
+            mosaicMode = mode
+        }
+        if let strength = choices.mosaicStrength, (0...2).contains(strength) {
+            mosaicStrength = strength
+        }
+    }
+
+    private func saveChoices() {
+        onChoicesChanged?(choices)
+    }
+
+    private static func colorFromHex(_ hex: String) -> NSColor? {
+        let cleaned = hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
+        guard cleaned.count == 6, let val = UInt32(cleaned, radix: 16) else { return nil }
+        let r = CGFloat((val >> 16) & 0xFF) / 255.0
+        let g = CGFloat((val >> 8) & 0xFF) / 255.0
+        let b = CGFloat(val & 0xFF) / 255.0
+        return NSColor(srgbRed: r, green: g, blue: b, alpha: 1.0)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -217,6 +295,7 @@ private final class ScreenshotCanvasView: NSView {
     func clearSelection() {
         commitPending()
         selection = .zero
+        suggestedSelection = .zero
         history.clear()
         activeTool = .none
         updateHistoryButtons()
@@ -563,10 +642,10 @@ private final class ScreenshotCanvasView: NSView {
                 copyAndClose()
                 return
             }
-            if !inside {
+            if !inside || isSuggestedSelection {
                 onSelectionStarted?()
             }
-            beginDrag(inside ? .move : .select, at: p)
+            beginDrag(inside && !isSuggestedSelection ? .move : .select, at: p)
         } else if inside {
             if activeTool == .text {
                 beginText(at: p)
@@ -751,7 +830,7 @@ private final class ScreenshotCanvasView: NSView {
             NSCursor.resizeUpDown.set()
         } else if !edges.isEmpty {
             NSCursor.crosshair.set()
-        } else if dragMode == .move || (inside && activeTool == .none && dragMode == .none) {
+        } else if dragMode == .move || (inside && !isSuggestedSelection && activeTool == .none && dragMode == .none) {
             NSCursor.openHand.set()
         } else if inside && activeTool == .text {
             NSCursor.iBeam.set()
@@ -1425,6 +1504,9 @@ private final class ScreenshotCanvasView: NSView {
         commitPending()
         hideTooltip()
         activeTool = tool
+        if tool != .none {
+            suggestedSelection = .zero
+        }
         for (candidate, btn) in toolButtons {
             btn.isSelectedStyle = (candidate == tool)
             btn.applyVisualStyle()
@@ -1491,12 +1573,16 @@ private final class ScreenshotCanvasView: NSView {
 
     @objc private func onSelectRectShape() {
         shapeKind = .rectangle
+        choices.shapeKind = shapeKind.rawValue
+        saveChoices()
         rebuildOptionsBarContents()
         updateToolbarVisibility()
     }
 
     @objc private func onSelectEllipseShape() {
         shapeKind = .ellipse
+        choices.shapeKind = shapeKind.rawValue
+        saveChoices()
         rebuildOptionsBarContents()
         updateToolbarVisibility()
     }
@@ -1504,6 +1590,8 @@ private final class ScreenshotCanvasView: NSView {
     @objc private func onSelectArrowLine() {
         commitPending()
         lineKind = .arrow
+        choices.lineKind = lineKind.rawValue
+        saveChoices()
         rebuildOptionsBarContents()
         updateToolbarVisibility()
     }
@@ -1511,6 +1599,8 @@ private final class ScreenshotCanvasView: NSView {
     @objc private func onSelectStraightLine() {
         commitPending()
         lineKind = .straight
+        choices.lineKind = lineKind.rawValue
+        saveChoices()
         rebuildOptionsBarContents()
         updateToolbarVisibility()
     }
@@ -1518,6 +1608,8 @@ private final class ScreenshotCanvasView: NSView {
     @objc private func onSelectPolyline() {
         commitPending()
         lineKind = .polyline
+        choices.lineKind = lineKind.rawValue
+        saveChoices()
         rebuildOptionsBarContents()
         updateToolbarVisibility()
     }
@@ -1525,6 +1617,8 @@ private final class ScreenshotCanvasView: NSView {
     @objc private func onMosaicModeClicked(_ sender: NSButton) {
         if let mode = MosaicMode(rawValue: sender.tag) {
             mosaicMode = mode
+            choices.mosaicKind = mode.rawValue
+            saveChoices()
             rebuildOptionsBarContents()
             updateToolbarVisibility()
         }
@@ -1532,12 +1626,17 @@ private final class ScreenshotCanvasView: NSView {
 
     @objc private func onMosaicStrengthClicked(_ sender: NSButton) {
         mosaicStrength = min(max(sender.tag, 0), 2)
+        choices.mosaicStrength = mosaicStrength
+        saveChoices()
         rebuildOptionsBarContents()
         updateToolbarVisibility()
     }
 
     @objc private func onSizeClicked(_ sender: NSButton) {
-        toolStyles[activeTool]?.sizeIndex = sender.tag
+        let size = min(max(sender.tag, 0), 2)
+        toolStyles[activeTool]?.sizeIndex = size
+        choices.sizes[activeTool.rawValue] = size
+        saveChoices()
         if let tf = inlineTextField {
             tf.font = NSFont.systemFont(ofSize: currentTextSize, weight: .regular)
         }
@@ -1549,6 +1648,8 @@ private final class ScreenshotCanvasView: NSView {
         guard sender.tag >= 0 && sender.tag < paletteColors.count else { return }
         let c = paletteColors[sender.tag]
         toolStyles[activeTool]?.color = c
+        choices.colors[activeTool.rawValue] = Self.toHex(c)
+        saveChoices()
         if let tf = inlineTextField {
             tf.textColor = c
         }

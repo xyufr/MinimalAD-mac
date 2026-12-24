@@ -40,7 +40,7 @@ enum ScreenshotOutput {
         let fmt = DateFormatter()
         fmt.dateFormat = "yyyyMMdd_HHmmss"
         panel.nameFieldStringValue = "MinimalAD_\(fmt.string(from: Date())).png"
-        panel.directoryURL = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask).first
+        panel.directoryURL = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first
 
         guard panel.runModal() == .OK, let url = panel.url else {
             return false
@@ -81,7 +81,7 @@ enum ScreenshotOutput {
         let fmt = DateFormatter()
         fmt.dateFormat = "yyyyMMdd_HHmmss"
         panel.nameFieldStringValue = "MinimalAD_\(fmt.string(from: Date())).pdf"
-        panel.directoryURL = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask).first
+        panel.directoryURL = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first
 
         return panel.runModal() == .OK ? panel.url : nil
     }

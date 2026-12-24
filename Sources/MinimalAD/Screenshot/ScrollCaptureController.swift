@@ -89,6 +89,7 @@ final class ScrollCaptureController {
 
     private var activeLocalPointer: CGPoint?
     private var notchHeightPx: Double = 0
+    private var stillPart: Double = 0
     private var isAdjusting = false
     private var stopRequested = false
     private var finishRequested = false
@@ -188,12 +189,18 @@ final class ScrollCaptureController {
     // MARK: - Auto Scroll (with Accessibility Permission)
 
     private var candidateLocalPointers: [CGPoint] {
-        let margin = min(24.0, area.width / 4.0)
-        let midY = area.midY
+        let edgeMarginX = min(20.0, area.width / 5.0)
+        let upperY = area.minY + area.height * 0.25
+        let midY = area.minY + area.height * 0.44
+        let lowMidY = area.minY + area.height * 0.56
+        // Stay in the upper 60% & side margins to avoid both top sticky navbars and tall bottom anchor ads.
         return [
+            CGPoint(x: area.minX + edgeMarginX, y: midY),
+            CGPoint(x: area.maxX - edgeMarginX, y: midY),
+            CGPoint(x: area.minX + edgeMarginX, y: upperY),
+            CGPoint(x: area.midX, y: upperY),
             CGPoint(x: area.midX, y: midY),
-            CGPoint(x: area.minX + margin, y: midY),
-            CGPoint(x: area.maxX - margin, y: midY)
+            CGPoint(x: area.maxX - edgeMarginX, y: lowMidY)
         ]
     }
 
@@ -213,17 +220,68 @@ final class ScrollCaptureController {
             guard let frame = await captureSettledFrame() else { continue }
             guard frame.width == stitcher.width && frame.height == stitcher.frameHeight else { continue }
 
-            let step = await Task.detached(priority: .userInitiated) {
-                stitcher.add(frame.pixels, expectedShift: 0, maxStillPart: 0.85)
-            }.value
+            let step = await addAutoFrame(stitcher: stitcher, pixels: frame.pixels, expectedShift: 0, maxStillPart: 0.88)
 
             if step == .added {
                 activeLocalPointer = candidate
                 notchHeightPx = Double(stitcher.lastShift) / 4.0
+                stillPart = stitcher.lastStillPart
                 return true
             }
         }
         return false
+    }
+
+    /// When the pointer sits over a cross-origin ad iframe or inner scroll box, try a few alternate points.
+    private func tryAlternatePointers(
+        stitcher: ScrollStitcher,
+        lines: Int,
+        expectedShift: Int,
+        excluding currentPt: CGPoint,
+        acceptPartial: Bool,
+        maxAttempts: Int = 3
+    ) async -> ScrollStep {
+        var sawPartial = false
+        var tried = 0
+        for candidate in candidateLocalPointers {
+            if stopRequested || finishRequested || tried >= maxAttempts { break }
+            if hypot(candidate.x - currentPt.x, candidate.y - currentPt.y) < 12 { continue }
+            tried += 1
+
+            warpCursor(to: candidate)
+            try? await Task.sleep(nanoseconds: 45_000_000)
+            postLineScroll(lines: -lines, at: candidate)
+            guard let frame = await captureSettledFrame(),
+                  frame.width == stitcher.width && frame.height == stitcher.frameHeight else { continue }
+
+            let step = await addAutoFrame(
+                stitcher: stitcher,
+                pixels: frame.pixels,
+                expectedShift: expectedShift,
+                maxStillPart: acceptPartial ? 1.0 : 0.88
+            )
+            if step == .added {
+                activeLocalPointer = candidate
+                return .added
+            }
+            if step == .partial {
+                sawPartial = true
+                // Undo the inner scroll before trying the next point
+                postLineScroll(lines: lines, at: candidate)
+                _ = await captureSettledFrame()
+            }
+        }
+        if sawPartial && !acceptPartial && !stopRequested && !finishRequested {
+            // Every point scrolled with a large still area (e.g., big sticky bottom ad + header) — it's the main page!
+            let pt = activeLocalPointer ?? candidateLocalPointers[0]
+            warpCursor(to: pt)
+            postLineScroll(lines: -lines, at: pt)
+            if let frame = await captureSettledFrame(),
+               frame.width == stitcher.width && frame.height == stitcher.frameHeight {
+                return await addAutoFrame(stitcher: stitcher, pixels: frame.pixels, expectedShift: 0, maxStillPart: 1.0)
+            }
+        }
+        return .unchanged
     }
 
     private func autoScrollToEnd(stitcher: ScrollStitcher) async -> String? {
@@ -258,13 +316,14 @@ final class ScrollCaptureController {
             let hint = ScrollPictureHelper.isPdfOnly(stitcher) ? "ShotScrollPdfHint" : "ShotScrollRunningHint"
             showStatus("ShotScrollRunning", hintKey: hint, stitcher: stitcher)
 
-            // Target ~45% of area height per step so there is generous ~55% overlap for stitching
-            let targetPx = Double(stitcher.frameHeight) * 0.45
+            // Target ~40% of moving area height per step so dynamic ads & floating banners still leave generous overlap.
+            let movingRatio = max(0.25, 1.0 - min(stillPart, 0.70))
+            let targetPx = Double(stitcher.frameHeight) * 0.40 * movingRatio
             let lines: Int
             if notchHeightPx > 2.0 {
-                lines = min(max(Int((targetPx / notchHeightPx).rounded()), 2), 16)
+                lines = min(max(Int((targetPx / notchHeightPx).rounded()), 2), 14)
             } else {
-                lines = 6
+                lines = 5
             }
             let expectedShift = Int(Double(lines) * notchHeightPx)
             let pt = activeLocalPointer ?? candidateLocalPointers[0]
@@ -274,32 +333,101 @@ final class ScrollCaptureController {
             guard let frame = await captureSettledFrame() else { break }
             guard frame.width == stitcher.width && frame.height == stitcher.frameHeight else { break }
 
-            let step = await Task.detached(priority: .userInitiated) {
-                stitcher.add(frame.pixels, expectedShift: expectedShift, maxStillPart: 0.85)
-            }.value
+            var step = await addAutoFrame(stitcher: stitcher, pixels: frame.pixels, expectedShift: expectedShift, maxStillPart: 0.88)
+            var exact = (step == .added)
+
+            if step == .partial {
+                // Near the bottom with a tall fixed bottom anchor ad + marquee, `lastStillPart` can exceed 0.88.
+                // Accept immediately if we're already on a known main-page margin pointer, or probe alternates first.
+                let alt = await tryAlternatePointers(
+                    stitcher: stitcher,
+                    lines: max(1, lines / 2),
+                    expectedShift: 0,
+                    excluding: pt,
+                    acceptPartial: true,
+                    maxAttempts: 2
+                )
+                if alt == .added {
+                    step = .added
+                    exact = false
+                } else {
+                    // Main page simply has a large fixed overlay (e.g. 381px anchor ad) — accept the captured frame!
+                    step = await addAutoFrame(stitcher: stitcher, pixels: frame.pixels, expectedShift: 0, maxStillPart: 1.0)
+                    exact = false
+                }
+            }
+
+            if step == .noOverlap {
+                // Retry matching the same frame without expectedShift in case a dynamic ad caused a layout shift.
+                step = await addAutoFrame(stitcher: stitcher, pixels: frame.pixels, expectedShift: 0, maxStillPart: 0.95)
+            }
+
+            if step == .noOverlap {
+                lost = true
+                let mismatch = await Task.detached(priority: .userInitiated) {
+                    stitcher.explain(frame.pixels, maxStillPart: 0.90)
+                }.value
+                let back = max(1, lines / 3)
+                var backedLines = 0
+                if mismatch != .scrolledUp {
+                    for _ in 1...3 {
+                        if step != .noOverlap || stopRequested || finishRequested { break }
+                        postLineScroll(lines: back, at: pt)
+                        backedLines += back
+                        guard let retryFrame = await captureSettledFrame(),
+                              retryFrame.width == stitcher.width && retryFrame.height == stitcher.frameHeight else { break }
+                        step = await addAutoFrame(stitcher: stitcher, pixels: retryFrame.pixels, expectedShift: 0, maxStillPart: 1.0)
+                    }
+                }
+                if step == .noOverlap || step == .unchanged {
+                    // If backtracking overshot above `previous` (or we were already scrolled above `previous`),
+                    // step back down gently to find the overlap.
+                    let stepDown = max(1, back)
+                    let maxDown = max(lines, backedLines + lines)
+                    var movedDown = 0
+                    while movedDown < maxDown && (step == .noOverlap || step == .unchanged) && !stopRequested && !finishRequested {
+                        postLineScroll(lines: -stepDown, at: pt)
+                        movedDown += stepDown
+                        guard let downFrame = await captureSettledFrame(),
+                              downFrame.width == stitcher.width && downFrame.height == stitcher.frameHeight else { break }
+                        let candidateStep = await addAutoFrame(stitcher: stitcher, pixels: downFrame.pixels, expectedShift: 0, maxStillPart: 1.0)
+                        if candidateStep == .added {
+                            step = .added
+                            break
+                        }
+                    }
+                }
+            }
+
+            if step == .unchanged && unchangedCount == 0 && !stopRequested && !finishRequested {
+                // A cross-origin ad iframe may have scrolled under `pt` and swallowed the wheel event!
+                // Probe up to 3 alternate positions once before assuming we reached the end of the page.
+                let altStep = await tryAlternatePointers(
+                    stitcher: stitcher,
+                    lines: lines,
+                    expectedShift: 0,
+                    excluding: pt,
+                    acceptPartial: true,
+                    maxAttempts: 3
+                )
+                if altStep == .added {
+                    step = .added
+                    exact = false
+                }
+            }
 
             switch step {
             case .added:
                 unchangedCount = 0
                 lost = false
-                if lines > 0 {
-                    notchHeightPx = max(notchHeightPx, Double(stitcher.lastShift) / Double(lines))
-                }
-            case .noOverlap:
-                // Went too far: scroll slightly back up and retry once
-                lost = true
-                postLineScroll(lines: max(1, lines / 2), at: pt)
-                if let retryFrame = await captureSettledFrame(),
-                   retryFrame.width == stitcher.width && retryFrame.height == stitcher.frameHeight {
-                    let retryStep = await Task.detached(priority: .userInitiated) {
-                        stitcher.add(retryFrame.pixels, expectedShift: 0, maxStillPart: 0.85)
-                    }.value
-                    if retryStep == .added {
-                        unchangedCount = 0
-                        lost = false
-                        continue
+                stillPart = stitcher.lastStillPart
+                if exact && lines > 0 {
+                    let measured = Double(stitcher.lastShift) / Double(lines)
+                    if measured > 2.0 {
+                        notchHeightPx = notchHeightPx > 0 ? (0.65 * notchHeightPx + 0.35 * measured) : measured
                     }
                 }
+            case .noOverlap:
                 return "ShotScrollLost"
             case .partial, .unchanged:
                 unchangedCount += 1
@@ -330,6 +458,7 @@ final class ScrollCaptureController {
         showStatus(statusKey, hintKey: defaultHint, stitcher: stitcher)
 
         var aligned = (note != "ShotScrollLost")
+        var mismatchHint = "ShotScrollBackHint"
         var lastPixels: [UInt8] = []
 
         while !finishRequested && !continueRequested {
@@ -353,7 +482,7 @@ final class ScrollCaptureController {
                     stitcher.resize(resized.pixels, height: resized.height)
                     note = nil
                 }
-                showStatus("ShotScrollStopped", hintKey: aligned ? defaultHint : "ShotScrollBackHint", stitcher: stitcher)
+                showStatus("ShotScrollStopped", hintKey: aligned ? defaultHint : mismatchHint, stitcher: stitcher)
                 lastPixels = []
                 continue
             }
@@ -369,18 +498,28 @@ final class ScrollCaptureController {
                 continue
             }
 
-            let step = await Task.detached(priority: .userInitiated) {
-                stitcher.add(frame.pixels, expectedShift: 0, maxStillPart: 0.85)
+            let (step, mismatch) = await Task.detached(priority: .userInitiated) { () -> (ScrollStep, ScrollMismatch) in
+                let result = stitcher.add(frame.pixels, expectedShift: 0, maxStillPart: 0.90)
+                let reason: ScrollMismatch = (result == .noOverlap)
+                    ? stitcher.explain(frame.pixels, maxStillPart: 0.90)
+                    : .unknown
+                return (result, reason)
             }.value
 
-            aligned = (step != .noOverlap)
+            // Changed content is still at the right position.
+            aligned = (step != .noOverlap || mismatch == .contentChanged)
             switch step {
             case .added:
                 note = nil
                 let hint = ScrollPictureHelper.isPdfOnly(stitcher) ? "ShotScrollPdfHint" : defaultHint
                 showStatus("ShotScrollStopped", hintKey: hint, stitcher: stitcher)
             case .noOverlap:
-                showStatus("ShotScrollStopped", hintKey: "ShotScrollBackHint", stitcher: stitcher)
+                switch mismatch {
+                case .scrolledUp: mismatchHint = "ShotScrollUpHint"
+                case .contentChanged: mismatchHint = "ShotScrollChangedHint"
+                case .unknown: mismatchHint = "ShotScrollBackHint"
+                }
+                showStatus("ShotScrollStopped", hintKey: mismatchHint, stitcher: stitcher)
             case .partial:
                 showStatus("ShotScrollStopped", hintKey: "ShotScrollInnerHint", stitcher: stitcher)
             case .unchanged:
@@ -389,6 +528,22 @@ final class ScrollCaptureController {
         }
 
         return note
+    }
+
+    private func addAutoFrame(
+        stitcher: ScrollStitcher,
+        pixels: [UInt8],
+        expectedShift: Int,
+        maxStillPart: Double
+    ) async -> ScrollStep {
+        await Task.detached(priority: .userInitiated) {
+            let step = stitcher.add(pixels, expectedShift: expectedShift, maxStillPart: maxStillPart)
+            // An animation at the end of a page is not a scroll.
+            if step == .noOverlap && stitcher.explain(pixels, maxStillPart: maxStillPart) == .contentChanged {
+                return .unchanged
+            }
+            return step
+        }.value
     }
 
     // MARK: - Capture & Scroll Event Helpers
@@ -409,13 +564,13 @@ final class ScrollCaptureController {
     }
 
     private func captureSettledFrame() async -> (pixels: [UInt8], width: Int, height: Int)? {
-        try? await Task.sleep(nanoseconds: 140_000_000)
+        try? await Task.sleep(nanoseconds: 170_000_000)
         guard var prev = await captureCurrentFrame() else { return nil }
         var same = 0
-        for _ in 0..<10 where !stopRequested && !finishRequested {
+        for _ in 0..<7 where !stopRequested && !finishRequested {
             try? await Task.sleep(nanoseconds: 50_000_000)
             guard let cur = await captureCurrentFrame() else { break }
-            if cur.pixels == prev.pixels {
+            if Self.framesMostlySettled(prev.pixels, cur.pixels) {
                 same += 1
                 if same >= 2 { break }
             } else {
@@ -424,6 +579,28 @@ final class ScrollCaptureController {
             prev = cur
         }
         return prev
+    }
+
+    /// True when at least 93% of sampled pixels are stable, so animated ads or marquees
+    /// do not keep the scroll capture waiting forever for a byte-identical frame.
+    private static func framesMostlySettled(_ a: [UInt8], _ b: [UInt8]) -> Bool {
+        guard a.count == b.count, !a.isEmpty else { return false }
+        let pixelCount = a.count / 4
+        let step = max(1, pixelCount / 2000)
+        var tested = 0
+        var matched = 0
+        var p = 0
+        while p < pixelCount {
+            let i = p * 4
+            tested += 1
+            if abs(Int(a[i]) - Int(b[i])) <= 8 &&
+                abs(Int(a[i + 1]) - Int(b[i + 1])) <= 8 &&
+                abs(Int(a[i + 2]) - Int(b[i + 2])) <= 8 {
+                matched += 1
+            }
+            p += step
+        }
+        return tested > 0 && Double(matched) / Double(tested) >= 0.88
     }
 
     /// Sends universal macOS line-based scroll wheel ticks routed directly to `localPt`.

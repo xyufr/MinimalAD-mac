@@ -4,9 +4,9 @@ import MinimalADCore
 
 struct PerformanceFlyoutView: View {
     @ObservedObject var store: AppStore
-    @Binding var isPinned: Bool
     let onOpenSettings: () -> Void
     let onTakeScreenshot: () -> Void
+    let onClose: () -> Void
 
     @State private var selectedRange: HistoryTimeRange = .seconds60
     @State private var selectedProcTab: ProcTab = .cpu
@@ -25,15 +25,18 @@ struct PerformanceFlyoutView: View {
 
         VStack(spacing: 0) {
             // Top Header Bar
-            HStack(spacing: 8) {
+            HStack(spacing: 5) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(store.t("PerfFlyoutTitle"))
                         .font(.system(size: 13.5, weight: .semibold))
                         .foregroundStyle(pal.flyText)
+                        .lineLimit(1)
                     Text(headerSubtitle(snap: snap, cfg: cfg))
                         .font(.system(size: 11))
                         .foregroundStyle(pal.flySubText)
+                        .lineLimit(1)
                 }
+                .layoutPriority(1)
                 Spacer(minLength: 4)
 
                 // Time range selector
@@ -45,7 +48,9 @@ struct PerformanceFlyoutView: View {
                             Text(range.rawValue)
                                 .font(.system(size: 11, weight: selectedRange == range ? .semibold : .regular))
                                 .foregroundStyle(selectedRange == range ? pal.onAccent : pal.flySubText)
-                                .padding(.horizontal, 6)
+                                .lineLimit(1)
+                                .fixedSize()
+                                .padding(.horizontal, 5.5)
                                 .padding(.vertical, 3)
                                 .background(
                                     RoundedRectangle(cornerRadius: 5)
@@ -55,18 +60,21 @@ struct PerformanceFlyoutView: View {
                         .buttonStyle(.plain)
                     }
                 }
+                .fixedSize()
                 .padding(2)
                 .background(RoundedRectangle(cornerRadius: 6).fill(pal.flyPillBg))
 
                 Button {
-                    isPinned.toggle()
+                    withAnimation(.easeInOut(duration: 0.16)) {
+                        store.flyoutPinned.toggle()
+                    }
                 } label: {
-                    Text(store.t("PerfFlyoutPin"))
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(isPinned ? pal.onAccent : pal.flyText)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 4)
-                        .background(RoundedRectangle(cornerRadius: 6).fill(isPinned ? pal.accentPrimary : pal.flyPillBg))
+                    Image(systemName: store.flyoutPinned ? "pin.fill" : "pin")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .rotationEffect(.degrees(store.flyoutPinned ? 0 : 45))
+                        .foregroundStyle(store.flyoutPinned ? pal.onAccent : pal.flyText)
+                        .frame(width: 24, height: 22)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(store.flyoutPinned ? pal.accentPrimary : pal.flyPillBg))
                 }
                 .buttonStyle(.plain)
                 .help(store.t("PerfFlyoutPinTip"))
@@ -75,10 +83,9 @@ struct PerformanceFlyoutView: View {
                     onTakeScreenshot()
                 } label: {
                     Image(systemName: "camera.viewfinder")
-                        .font(.system(size: 12))
+                        .font(.system(size: 11.5))
                         .foregroundStyle(pal.flyText)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 4)
+                        .frame(width: 24, height: 22)
                         .background(RoundedRectangle(cornerRadius: 6).fill(pal.flyPillBg))
                 }
                 .buttonStyle(.plain)
@@ -88,14 +95,25 @@ struct PerformanceFlyoutView: View {
                     onOpenSettings()
                 } label: {
                     Image(systemName: "gearshape")
-                        .font(.system(size: 12))
+                        .font(.system(size: 11.5))
                         .foregroundStyle(pal.flyText)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 4)
+                        .frame(width: 24, height: 22)
                         .background(RoundedRectangle(cornerRadius: 6).fill(pal.flyPillBg))
                 }
                 .buttonStyle(.plain)
                 .help(store.t("PerfBtnOpenSettings"))
+
+                Button {
+                    onClose()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(pal.flyText)
+                        .frame(width: 24, height: 22)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(pal.flyPillBg))
+                }
+                .buttonStyle(.plain)
+                .help(store.t("ShotClose"))
             }
             .padding(.bottom, 8)
 
@@ -341,7 +359,7 @@ struct PerformanceFlyoutView: View {
             .padding(.top, 8)
         }
         .padding(13)
-        .frame(width: 452, height: 630)
+        .frame(width: 476, height: 630)
         .background(
             RoundedRectangle(cornerRadius: 12)
                 .fill(pal.flyBg)

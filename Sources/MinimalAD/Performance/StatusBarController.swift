@@ -12,7 +12,6 @@ final class FloatingFlyoutPanel: NSPanel {
 final class PerformanceFlyoutController: NSObject, NSWindowDelegate {
     private let store: AppStore
     private var panel: FloatingFlyoutPanel?
-    private var isPinned: Bool = false
     private var lastClosedAt: Date = .distantPast
     private var globalClickMonitor: Any?
 
@@ -41,7 +40,7 @@ final class PerformanceFlyoutController: NSObject, NSWindowDelegate {
 
     func show(relativeTo anchorRect: NSRect?) {
         let p = ensurePanel()
-        let panelSize = NSSize(width: 452, height: 630)
+        let panelSize = NSSize(width: 476, height: 630)
         p.setContentSize(panelSize)
 
         let screen = screenFor(rect: anchorRect) ?? NSScreen.main ?? NSScreen.screens.first
@@ -83,7 +82,7 @@ final class PerformanceFlyoutController: NSObject, NSWindowDelegate {
         }
 
         let p = FloatingFlyoutPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 452, height: 630),
+            contentRect: NSRect(x: 0, y: 0, width: 476, height: 630),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -95,13 +94,8 @@ final class PerformanceFlyoutController: NSObject, NSWindowDelegate {
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         p.delegate = self
 
-        let pinBinding = Binding<Bool>(
-            get: { [weak self] in self?.isPinned ?? false },
-            set: { [weak self] in self?.isPinned = $0 }
-        )
         let root = PerformanceFlyoutView(
             store: store,
-            isPinned: pinBinding,
             onOpenSettings: { [weak self] in
                 self?.hide()
                 self?.onOpenSettings?()
@@ -109,6 +103,9 @@ final class PerformanceFlyoutController: NSObject, NSWindowDelegate {
             onTakeScreenshot: { [weak self] in
                 self?.hide()
                 self?.onTakeScreenshot?()
+            },
+            onClose: { [weak self] in
+                self?.hide()
             }
         )
         p.contentView = NSHostingView(rootView: root)
@@ -117,7 +114,7 @@ final class PerformanceFlyoutController: NSObject, NSWindowDelegate {
     }
 
     func windowDidResignKey(_ notification: Notification) {
-        if !isPinned && isVisible {
+        if !store.flyoutPinned && isVisible {
             hide()
         }
     }
@@ -126,7 +123,7 @@ final class PerformanceFlyoutController: NSObject, NSWindowDelegate {
         removeOutsideClickMonitor()
         globalClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
             Task { @MainActor [weak self] in
-                guard let self, self.isVisible, !self.isPinned else { return }
+                guard let self, self.isVisible, !self.store.flyoutPinned else { return }
                 self.hide()
             }
         }

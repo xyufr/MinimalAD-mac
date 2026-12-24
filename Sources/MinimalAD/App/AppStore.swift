@@ -18,6 +18,7 @@ public final class AppStore: ObservableObject {
     @Published public var isCheckingUpdate: Bool = false
     @Published public var availableRelease: AppRelease?
     @Published public var updateStatusMessage: String = ""
+    @Published public var flyoutPinned: Bool = false
 
     public var onRequestScreenshot: (() -> Void)?
     public var onRequestToggleFlyout: (() -> Void)?

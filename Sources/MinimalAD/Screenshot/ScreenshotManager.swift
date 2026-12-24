@@ -19,7 +19,7 @@ final class ScreenshotManager {
     init(store: AppStore) {
         self.store = store
         hotkeyManager.onHotkeyPressed = { [weak self] in
-            self?.startCapture(delayMs: 0)
+            self?.startCapture(delayMs: 0, selectActiveWindow: true)
         }
         registerHotkey(store.config.screenshotHotkey)
     }
@@ -39,9 +39,12 @@ final class ScreenshotManager {
         _ = registerHotkey(store.config.screenshotHotkey)
     }
 
-    func startCapture(delayMs: UInt64 = 120) {
+    func startCapture(delayMs: UInt64 = 120, selectActiveWindow: Bool = false) {
         guard !isCapturing && !isScrollCapturing && activeOverlays.isEmpty else { return }
         isCapturing = true
+
+        // Query active window before any delay or activation changes focus.
+        let activeWindowBounds = selectActiveWindow ? ScreenCaptureService.activeWindowGlobalBounds() : nil
 
         Task { @MainActor [weak self] in
             guard let self else { return }
@@ -55,9 +58,39 @@ final class ScreenshotManager {
                 let displays = try await ScreenCaptureService.captureAllDisplays()
                 let mouseLoc = NSEvent.mouseLocation
                 var controllers: [ScreenshotOverlayController] = []
+                let savedChoices = self.store.config.screenshotToolChoices
+
+                // Pick the single display containing the largest overlap of the active window (if any).
+                var suggestedByDisplay: [CGDirectDisplayID: PixelRect] = [:]
+                if let winBounds = activeWindowBounds {
+                    var bestDisplay: CGDirectDisplayID?
+                    var bestRect: PixelRect?
+                    var bestArea = 0
+                    for d in displays {
+                        if let local = ScreenCaptureService.localSelection(fromGlobalRect: winBounds, on: d) {
+                            let area = local.width * local.height
+                            if area > bestArea {
+                                bestArea = area
+                                bestDisplay = d.displayID
+                                bestRect = local
+                            }
+                        }
+                    }
+                    if let id = bestDisplay, let rect = bestRect {
+                        suggestedByDisplay[id] = rect
+                    }
+                }
 
                 for display in displays {
-                    let ctrl = ScreenshotOverlayController(display: display, lang: self.store.config.language)
+                    let ctrl = ScreenshotOverlayController(
+                        display: display,
+                        lang: self.store.config.language,
+                        suggestedSelection: suggestedByDisplay[display.displayID],
+                        initialChoices: savedChoices,
+                        onChoicesChanged: { [weak self] updated in
+                            self?.store.updateConfig { $0.screenshotToolChoices = updated }
+                        }
+                    )
                     ctrl.onSelectionStarted = { [weak self] activeCtrl in
                         guard let self else { return }
                         for other in self.activeOverlays where other !== activeCtrl {

@@ -244,13 +244,26 @@ public struct AppConfig: Codable, Equatable, Sendable {
     public var theme: AppTheme = .light
     public var language: AppLanguage = .zhCN
     public var screenshotHotkey: ScreenshotHotkeyConfig = .default
+    public var screenshotToolChoices: ToolChoices = ToolChoices()
     public var ocrLanguage: String? = nil
     public var autoCheckUpdates: Bool = true
 
     public init() {}
 
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.performance = try container.decodeIfPresent(PerformanceMonitorConfig.self, forKey: .performance) ?? .createDefault()
+        self.theme = try container.decodeIfPresent(AppTheme.self, forKey: .theme) ?? .light
+        self.language = try container.decodeIfPresent(AppLanguage.self, forKey: .language) ?? .zhCN
+        self.screenshotHotkey = try container.decodeIfPresent(ScreenshotHotkeyConfig.self, forKey: .screenshotHotkey) ?? .default
+        self.screenshotToolChoices = try container.decodeIfPresent(ToolChoices.self, forKey: .screenshotToolChoices) ?? ToolChoices()
+        self.ocrLanguage = try container.decodeIfPresent(String.self, forKey: .ocrLanguage)
+        self.autoCheckUpdates = try container.decodeIfPresent(Bool.self, forKey: .autoCheckUpdates) ?? true
+    }
+
     public mutating func normalize() {
         performance.normalize()
+        screenshotToolChoices.normalize()
         if !screenshotHotkey.isAllowed {
             screenshotHotkey = .default
         }

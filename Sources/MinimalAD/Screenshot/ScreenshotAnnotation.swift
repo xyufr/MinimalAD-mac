@@ -1,27 +1,27 @@
 import AppKit
 import CoreGraphics
 
-enum ScreenshotTool: Equatable, Hashable, CaseIterable {
-    case none
-    case shape
-    case line
-    case pencil
-    case marker
-    case mosaic
-    case text
-    case eraser
-    case colorPicker
+enum ScreenshotTool: String, Equatable, Hashable, CaseIterable {
+    case none = "None"
+    case shape = "Shape"
+    case line = "Line"
+    case pencil = "Pencil"
+    case marker = "Marker"
+    case mosaic = "Mosaic"
+    case text = "Text"
+    case eraser = "Eraser"
+    case colorPicker = "ColorPicker"
 }
 
-enum ShapeKind: Equatable {
-    case rectangle
-    case ellipse
+enum ShapeKind: Int, Equatable {
+    case rectangle = 0
+    case ellipse = 1
 }
 
-enum LineKind: Equatable {
-    case arrow
-    case straight
-    case polyline
+enum LineKind: Int, Equatable {
+    case arrow = 0
+    case straight = 1
+    case polyline = 2
 }
 
 enum MosaicMode: Int, CaseIterable, Equatable {
