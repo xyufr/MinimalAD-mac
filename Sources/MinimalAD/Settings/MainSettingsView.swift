@@ -82,7 +82,8 @@ struct MainSettingsView: View {
                     Button {
                         Task { await store.checkForUpdates(silent: false) }
                     } label: {
-                        Text(store.updateStatusMessage.isEmpty ? store.t("UpdateCheck") : store.updateStatusMessage)
+                        let updateMsg = store.resolvedUpdateStatusMessage
+                        Text(updateMsg.isEmpty ? store.t("UpdateCheck") : updateMsg)
                             .font(.system(size: 11))
                             .foregroundStyle(pal.accentText)
                     }
@@ -92,7 +93,8 @@ struct MainSettingsView: View {
 
                 Divider().frame(height: 12)
 
-                Text(store.statusMessage.isEmpty ? store.t("FooterReady") : store.statusMessage)
+                let footerMsg = store.resolvedStatusMessage
+                Text(footerMsg.isEmpty ? store.t("FooterReady") : footerMsg)
                     .font(.system(size: 11.5))
                     .foregroundStyle(pal.textSecondary)
                     .lineLimit(1)
@@ -113,6 +115,9 @@ struct MainSettingsView: View {
         .onAppear {
             hasScreenPermission = ScreenCaptureService.hasPermission()
             hasAccessibilityPermission = ScrollCaptureController.hasAccessibilityPermission()
+        }
+        .onChange(of: store.config.language) { _, _ in
+            hotkeyFeedback = ""
         }
     }
 

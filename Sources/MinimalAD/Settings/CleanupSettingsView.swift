@@ -331,7 +331,7 @@ struct CleanupSettingsView: View {
             }
         }
         let cancelled = results.contains(where: { $0.status == .cancelled })
-        store.statusMessage = store.t(cancelled ? "CleanupScanCancelled" : "CleanupScanDone")
+        store.setStatus(key: cancelled ? "CleanupScanCancelled" : "CleanupScanDone")
     }
 
     private func cleanSelected() async {
@@ -350,7 +350,11 @@ struct CleanupSettingsView: View {
         for r in rescanned {
             found[r.category] = r
         }
-        store.statusMessage = cleanupTotalText(cleaned)
+        let key = cleaned.contains(where: { $0.status == .cancelled }) ? "CleanupStoppedFmt" : "CleanupDoneFmt"
+        let bytes = cleaned.reduce(Int64(0)) { $0 + $1.bytes }
+        let files = cleaned.reduce(Int64(0)) { $0 + $1.files }
+        let kept = cleaned.reduce(Int64(0)) { $0 + $1.recent + $1.inUse + $1.denied + $1.links }
+        store.setStatus(key: key, formatBytes(bytes), formatCount(files), formatCount(kept))
     }
 
     private func confirmCleanup(_ categories: [CleanupCategory]) -> Bool {

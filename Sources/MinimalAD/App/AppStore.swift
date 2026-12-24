@@ -7,6 +7,12 @@ import MinimalADCore
 
 @MainActor
 public final class AppStore: ObservableObject {
+    public enum LocalizedNotice: Equatable, Sendable {
+        case none
+        case key(String, [String])
+        case raw(String)
+    }
+
     public let configStore: ConfigStore
     public let monitorService: PerformanceMonitorService
 
@@ -14,10 +20,11 @@ public final class AppStore: ObservableObject {
     @Published public var latestSnapshot: PerformanceSnapshot?
     @Published public var hotkeyRegistered: Bool = false
     @Published public var statusMessage: String = ""
+    @Published public var statusNotice: LocalizedNotice = .none
     @Published public var spikeIncidents: [CpuSpikeIncident] = []
     @Published public var isCheckingUpdate: Bool = false
     @Published public var availableRelease: AppRelease?
-    @Published public var updateStatusMessage: String = ""
+    @Published public var updateStatusNotice: LocalizedNotice = .none
     @Published public var flyoutPinned: Bool = false
 
     public var onRequestScreenshot: (() -> Void)?
@@ -89,6 +96,44 @@ public final class AppStore: ObservableObject {
         return String(format: template, arguments: args)
     }
 
+    public func setStatus(key: String, _ args: String...) {
+        statusNotice = .key(key, args)
+        statusMessage = ""
+    }
+
+    public func setUpdateStatus(key: String, _ args: String...) {
+        updateStatusNotice = .key(key, args)
+    }
+
+    public var resolvedStatusMessage: String {
+        switch statusNotice {
+        case .key(let key, let args):
+            return formatNotice(key: key, args: args)
+        case .raw(let text):
+            return text
+        case .none:
+            return statusMessage
+        }
+    }
+
+    public var resolvedUpdateStatusMessage: String {
+        switch updateStatusNotice {
+        case .key(let key, let args):
+            return formatNotice(key: key, args: args)
+        case .raw(let text):
+            return text
+        case .none:
+            return ""
+        }
+    }
+
+    private func formatNotice(key: String, args: [String]) -> String {
+        let template = L10n.text(key, lang: config.language)
+        guard !args.isEmpty else { return template }
+        let cArgs: [CVarArg] = args.map { $0 as NSString }
+        return String(format: template, arguments: cArgs)
+    }
+
     public func updateConfig(_ mutate: (inout AppConfig) -> Void) {
         var next = config
         mutate(&next)
@@ -96,8 +141,12 @@ public final class AppStore: ObservableObject {
 
         let wasEnabled = config.performance.enabled
         let oldLogin = config.performance.launchAtLogin
+        let oldLang = config.language
 
         config = next
+        if next.language != oldLang {
+            statusMessage = ""
+        }
         configStore.save(next)
         monitorService.updateConfig(next.performance)
 
@@ -144,9 +193,9 @@ public final class AppStore: ObservableObject {
         if panel.runModal() == .OK, let url = panel.url {
             do {
                 try monitorService.history.exportCsv(to: url, range: range)
-                statusMessage = tf("PerfExportedCsvFmt", url.lastPathComponent)
+                setStatus(key: "PerfExportedCsvFmt", url.lastPathComponent)
             } catch {
-                statusMessage = error.localizedDescription
+                statusNotice = .raw(error.localizedDescription)
             }
         }
     }
@@ -160,7 +209,7 @@ public final class AppStore: ObservableObject {
         guard !isCheckingUpdate else { return }
         isCheckingUpdate = true
         if !silent {
-            updateStatusMessage = t("UpdateChecking")
+            setUpdateStatus(key: "UpdateChecking")
         }
         defer { isCheckingUpdate = false }
 
@@ -168,13 +217,13 @@ public final class AppStore: ObservableObject {
             let release = try await AppUpdater.checkLatest()
             availableRelease = release
             if let release {
-                updateStatusMessage = tf("UpdateAvailableFmt", release.version.description)
+                setUpdateStatus(key: "UpdateAvailableFmt", release.version.description)
             } else if !silent {
-                updateStatusMessage = t("UpdateLatest")
+                setUpdateStatus(key: "UpdateLatest")
             }
         } catch {
             if !silent {
-                updateStatusMessage = tf("UpdateFailedFmt", error.localizedDescription)
+                setUpdateStatus(key: "UpdateFailedFmt", error.localizedDescription)
             }
         }
     }

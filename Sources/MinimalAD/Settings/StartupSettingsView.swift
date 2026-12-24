@@ -398,16 +398,16 @@ struct StartupSettingsView: View {
 
         switch res {
         case .done where enable:
-            store.statusMessage = store.tf("StartupEnabledFmt", item.name)
+            store.setStatus(key: "StartupEnabledFmt", item.name)
         case .done:
             let key = enabledOnly ? "StartupDisabledHiddenFmt" : "StartupDisabledFmt"
-            store.statusMessage = store.tf(key, item.name)
+            store.setStatus(key: key, item.name)
         case .notFound:
-            store.statusMessage = store.tf("StartupSwitchNotFoundFmt", item.name)
+            store.setStatus(key: "StartupSwitchNotFoundFmt", item.name)
         case .needsAdmin:
-            store.statusMessage = store.tf("StartupSwitchNeedsAdminFmt", item.name)
+            store.setStatus(key: "StartupSwitchNeedsAdminFmt", item.name)
         case .cancelled, .failed:
-            store.statusMessage = store.tf("StartupSwitchFailedFmt", item.name)
+            store.setStatus(key: "StartupSwitchFailedFmt", item.name)
         }
     }
 
@@ -443,15 +443,15 @@ struct StartupSettingsView: View {
 
         switch res {
         case .done:
-            store.statusMessage = store.tf("StartupDeletedFmt", item.name)
+            store.setStatus(key: "StartupDeletedFmt", item.name)
         case .cancelled:
-            store.statusMessage = store.tf("StartupDeleteCancelledFmt", item.name)
+            store.setStatus(key: "StartupDeleteCancelledFmt", item.name)
         case .notFound:
-            store.statusMessage = store.tf("StartupSwitchNotFoundFmt", item.name)
+            store.setStatus(key: "StartupSwitchNotFoundFmt", item.name)
         case .needsAdmin:
-            store.statusMessage = store.tf("StartupSwitchNeedsAdminFmt", item.name)
+            store.setStatus(key: "StartupSwitchNeedsAdminFmt", item.name)
         case .failed:
-            store.statusMessage = store.tf("StartupDeleteFailedFmt", item.name)
+            store.setStatus(key: "StartupDeleteFailedFmt", item.name)
         }
     }
 
@@ -462,7 +462,7 @@ struct StartupSettingsView: View {
         } else if FileManager.default.fileExists(atPath: item.location) {
             targetPath = item.location
         } else {
-            store.statusMessage = store.t("StartupFileGone")
+            store.setStatus(key: "StartupFileGone")
             return
         }
         NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: targetPath)])
