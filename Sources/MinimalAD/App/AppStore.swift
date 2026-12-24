@@ -28,6 +28,8 @@ public final class AppStore: ObservableObject {
     @Published public var config: AppConfig
     @Published public var selectedSettingsTab: Int = 0
     @Published public var hotkeyRegistered: Bool = false
+    @Published public var recordingHotkeyRegistered: Bool = false
+    @Published public var isRecording: Bool = false
     @Published public var statusMessage: String = ""
     @Published public var statusNotice: LocalizedNotice = .none
     @Published public var spikeIncidents: [CpuSpikeIncident] = []
@@ -45,10 +47,12 @@ public final class AppStore: ObservableObject {
     }
 
     public var onRequestScreenshot: (() -> Void)?
+    public var onRequestRecording: (() -> Void)?
     public var onRequestToggleFlyout: (() -> Void)?
     public var onRequestOpenSettings: ((Int) -> Void)?
     public var onConfigDidChange: ((AppConfig) -> Void)?
     public var onHotkeyChangeRequested: ((ScreenshotHotkeyConfig) -> Bool)?
+    public var onRecordingHotkeyChangeRequested: ((ScreenshotHotkeyConfig) -> Bool)?
 
     public init() {
         let store = ConfigStore()
@@ -184,11 +188,20 @@ public final class AppStore: ObservableObject {
     }
 
     public func applyHotkey(_ newHotkey: ScreenshotHotkeyConfig) -> Bool {
-        guard newHotkey.isAllowed else { return false }
+        guard newHotkey.isAllowed, newHotkey != config.recordingHotkey else { return false }
         if let handler = onHotkeyChangeRequested {
             guard handler(newHotkey) else { return false }
         }
         updateConfig { $0.screenshotHotkey = newHotkey }
+        return true
+    }
+
+    public func applyRecordingHotkey(_ newHotkey: ScreenshotHotkeyConfig) -> Bool {
+        guard newHotkey.isAllowed, newHotkey != config.screenshotHotkey else { return false }
+        if let handler = onRecordingHotkeyChangeRequested {
+            guard handler(newHotkey) else { return false }
+        }
+        updateConfig { $0.recordingHotkey = newHotkey }
         return true
     }
 

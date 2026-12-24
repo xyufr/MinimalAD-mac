@@ -193,14 +193,16 @@ private struct ScrollResultView: View {
     }
 
     private func saveImage() {
+        let dir = SaveFolderResolver.currentURL(configuredPath: store.config.screenshotSaveFolder)
         if let img = ScrollPictureHelper.makeCGImage(from: stitcher),
-           ScreenshotOutput.saveImage(img, lang: store.config.language) {
+           ScreenshotOutput.saveImage(img, lang: store.config.language, directoryURL: dir) {
             onClose()
         }
     }
 
     private func savePdf() {
-        guard let url = ScreenshotOutput.askPdfURL(lang: store.config.language) else { return }
+        let dir = SaveFolderResolver.currentURL(configuredPath: store.config.screenshotSaveFolder)
+        guard let url = ScreenshotOutput.askPdfURL(lang: store.config.language, directoryURL: dir) else { return }
         isSaving = true
         statusText = store.t("ShotSaving")
         let s = stitcher

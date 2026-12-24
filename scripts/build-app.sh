@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_NAME="MinimalAD"
 BUNDLE_ID="com.xyufr.MinimalAD"
-VERSION="${RELEASE_VERSION:-1.0.8}"
+VERSION="${RELEASE_VERSION:-1.0.10}"
 BUILD_CONFIG="${1:-release}"
 DIST_DIR="$ROOT_DIR/dist"
 APP_BUNDLE="$DIST_DIR/${APP_NAME}.app"
@@ -77,7 +77,7 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSScreenCaptureUsageDescription</key>
-    <string>MinimalAD needs Screen Recording permission to capture screenshots and sample screen colors.</string>
+    <string>MinimalAD needs Screen &amp; System Audio Recording permission to capture screenshots, record screen videos with system audio, and sample screen colors.</string>
 </dict>
 </plist>
 EOF

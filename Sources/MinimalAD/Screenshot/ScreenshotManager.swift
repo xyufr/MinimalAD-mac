@@ -6,7 +6,6 @@ import MinimalADCore
 @MainActor
 final class ScreenshotManager {
     private let store: AppStore
-    private let hotkeyManager = GlobalHotkeyManager()
     private var activeOverlays: [ScreenshotOverlayController] = []
     private var pinnedWindows: [PinnedImageWindowController] = []
     private var ocrWindows: [TextResultWindowController] = []
@@ -18,21 +17,22 @@ final class ScreenshotManager {
 
     init(store: AppStore) {
         self.store = store
-        hotkeyManager.onHotkeyPressed = { [weak self] in
-            self?.startCapture(delayMs: 0, selectActiveWindow: true)
+        GlobalHotkeyManager.shared.setHandler(for: .screenshot) { [weak self] in
+            guard let self else { return }
+            self.startCapture(delayMs: 0, selectActiveWindow: self.store.config.screenshotSelectActiveWindow)
         }
         registerHotkey(store.config.screenshotHotkey)
     }
 
     @discardableResult
     func registerHotkey(_ hotkey: ScreenshotHotkeyConfig) -> Bool {
-        let ok = hotkeyManager.register(hotkey)
+        let ok = GlobalHotkeyManager.shared.register(hotkey, for: .screenshot)
         store.hotkeyRegistered = ok
         return ok
     }
 
     func pauseHotkeyForRecording() {
-        hotkeyManager.unregister()
+        GlobalHotkeyManager.shared.unregister(.screenshot)
     }
 
     func resumeHotkeyAfterRecording() {
@@ -81,10 +81,12 @@ final class ScreenshotManager {
                     }
                 }
 
+                let saveDir = SaveFolderResolver.currentURL(configuredPath: self.store.config.screenshotSaveFolder)
                 for display in displays {
                     let ctrl = ScreenshotOverlayController(
                         display: display,
                         lang: self.store.config.language,
+                        saveDirectoryURL: saveDir,
                         suggestedSelection: suggestedByDisplay[display.displayID],
                         initialChoices: savedChoices,
                         onChoicesChanged: { [weak self] updated in
@@ -138,7 +140,10 @@ final class ScreenshotManager {
         let controller = PinnedImageWindowController(
             image: cgImage,
             screenRect: screenRect,
-            langProvider: { [weak self] in self?.store.config.language ?? .zhCN }
+            langProvider: { [weak self] in self?.store.config.language ?? .zhCN },
+            saveDirectoryProvider: { [weak self] in
+                SaveFolderResolver.currentURL(configuredPath: self?.store.config.screenshotSaveFolder)
+            }
         )
         pinnedWindows.append(controller)
         controller.onClosed = { [weak self, weak controller] in

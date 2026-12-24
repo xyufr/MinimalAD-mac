@@ -24,6 +24,7 @@ struct MainSettingsView: View {
     @State private var visitedTabs: Set<Int> = []
     @State private var hotkeyFeedback: String = ""
     @State private var hotkeyFeedbackIsError: Bool = false
+    @State private var folderError: String = ""
     @State private var hasScreenPermission: Bool = ScreenCaptureService.hasPermission()
     @State private var hasAccessibilityPermission: Bool = ScrollCaptureController.hasAccessibilityPermission()
 
@@ -180,6 +181,7 @@ struct MainSettingsView: View {
         }
         .onChange(of: store.config.language) { _, _ in
             hotkeyFeedback = ""
+            folderError = ""
         }
     }
 
@@ -207,6 +209,25 @@ struct MainSettingsView: View {
                 HStack(spacing: 5) {
                     Image(systemName: "camera.viewfinder")
                     Text("\(store.t("BtnScreenshot")) (\(store.config.screenshotHotkey.displayText))")
+                }
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(pal.secondaryButtonFg)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(RoundedRectangle(cornerRadius: 7).fill(pal.secondaryButtonBg))
+            }
+            .buttonStyle(.plain)
+
+            // Quick Record / Stop Recording button
+            Button {
+                store.onRequestRecording?()
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: store.isRecording ? "stop.circle.fill" : "record.circle")
+                        .foregroundStyle(store.isRecording ? Color(hex: "#F5222D") : pal.secondaryButtonFg)
+                    Text(store.isRecording
+                         ? store.t("BtnStopRecord")
+                         : "\(store.t("BtnRecord")) (\(store.config.recordingHotkey.displayText))")
                 }
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(pal.secondaryButtonFg)
@@ -668,99 +689,243 @@ struct MainSettingsView: View {
         }
     }
 
-    // MARK: - Tab 2: Screenshot Settings
+    // MARK: - Tab 2: Capture Settings (Screenshot & Screen Recording)
 
     @ViewBuilder
     private func screenshotSettingsTab(pal: ThemePalette) -> some View {
-        // Hotkey Configuration Card
+        // Shortcuts Card (Screenshot + Active Window Selection + Recording)
         settingsCard(pal: pal) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text(store.t("ShotHotkeyLabel"))
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    Image(systemName: "keyboard")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(pal.accentPrimary)
+                        .frame(width: 28, height: 28)
+                        .background(RoundedRectangle(cornerRadius: 7).fill(pal.secondaryButtonBg))
+                    Text(store.t("HotkeysTitle"))
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(pal.textPrimary)
                     Spacer()
-                    Text(store.hotkeyRegistered ? store.t("ShotHotkeyActive") : store.t("ShotHotkeyInUse"))
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(store.hotkeyRegistered ? pal.badgeOkFg : pal.badgeWarnFg)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(RoundedRectangle(cornerRadius: 6).fill(store.hotkeyRegistered ? pal.badgeOkBg : pal.badgeWarnBg))
+                }
+
+                // Screenshot Hotkey
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text(store.t("ShotHotkeyLabel"))
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(pal.textSecondary)
+                        Spacer()
+                        Text(store.hotkeyRegistered ? store.t("ShotHotkeyActive") : store.t("ShotHotkeyInUse"))
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(store.hotkeyRegistered ? pal.badgeOkFg : pal.badgeWarnFg)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 2.5)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(store.hotkeyRegistered ? pal.badgeOkBg : pal.badgeWarnBg))
+                    }
+
+                    HStack(spacing: 10) {
+                        HotkeyRecorderView(
+                            currentHotkey: store.config.screenshotHotkey,
+                            placeholderText: store.t("ShotHotkeyClickToRecord"),
+                            onRecordingChanged: { recording in
+                                if recording {
+                                    onPauseHotkey()
+                                } else {
+                                    onResumeHotkey()
+                                }
+                            },
+                            onHotkeyCaptured: { candidate in
+                                if !candidate.isAllowed {
+                                    hotkeyFeedback = store.t("ShotHotkeyNotAllowed")
+                                    hotkeyFeedbackIsError = true
+                                    onResumeHotkey()
+                                } else if candidate == store.config.recordingHotkey {
+                                    hotkeyFeedback = store.t("HotkeysSame")
+                                    hotkeyFeedbackIsError = true
+                                    onResumeHotkey()
+                                } else if !store.applyHotkey(candidate) {
+                                    hotkeyFeedback = store.t("ShotHotkeyInUse")
+                                    hotkeyFeedbackIsError = true
+                                    onResumeHotkey()
+                                } else {
+                                    hotkeyFeedback = "\(store.t("ShotHotkeyActive")): \(candidate.displayText)"
+                                    hotkeyFeedbackIsError = false
+                                    onResumeHotkey()
+                                }
+                            }
+                        )
+                        .frame(width: 170, height: 32)
+
+                        Button {
+                            applyScreenshotPreset(.default)
+                        } label: {
+                            Text(store.t("ShotHotkeyDefault"))
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(pal.secondaryButtonFg)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(RoundedRectangle(cornerRadius: 6).fill(pal.secondaryButtonBg))
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            applyScreenshotPreset(.f1Preset)
+                        } label: {
+                            Text(store.t("ShotHotkeyF1"))
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(pal.secondaryButtonFg)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(RoundedRectangle(cornerRadius: 6).fill(pal.secondaryButtonBg))
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    Toggle(store.t("ShotSelectWindow"), isOn: Binding(
+                        get: { store.config.screenshotSelectActiveWindow },
+                        set: { v in store.updateConfig { $0.screenshotSelectActiveWindow = v } }
+                    ))
+                    .toggleStyle(.checkbox)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(pal.textPrimary)
+                    .padding(.top, 2)
+                }
+
+                Divider().overlay(pal.borderSubtle)
+
+                // Screen Recording Hotkey
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text(store.t("RecordHotkeyLabel"))
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(pal.textSecondary)
+                        Spacer()
+                        Text(store.recordingHotkeyRegistered ? store.t("ShotHotkeyActive") : store.t("ShotHotkeyInUse"))
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(store.recordingHotkeyRegistered ? pal.badgeOkFg : pal.badgeWarnFg)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 2.5)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(store.recordingHotkeyRegistered ? pal.badgeOkBg : pal.badgeWarnBg))
+                    }
+
+                    HStack(spacing: 10) {
+                        HotkeyRecorderView(
+                            currentHotkey: store.config.recordingHotkey,
+                            placeholderText: store.t("ShotHotkeyClickToRecord"),
+                            onRecordingChanged: { recording in
+                                if recording {
+                                    onPauseHotkey()
+                                } else {
+                                    onResumeHotkey()
+                                }
+                            },
+                            onHotkeyCaptured: { candidate in
+                                if !candidate.isAllowed {
+                                    hotkeyFeedback = store.t("ShotHotkeyNotAllowed")
+                                    hotkeyFeedbackIsError = true
+                                    onResumeHotkey()
+                                } else if candidate == store.config.screenshotHotkey {
+                                    hotkeyFeedback = store.t("HotkeysSame")
+                                    hotkeyFeedbackIsError = true
+                                    onResumeHotkey()
+                                } else if !store.applyRecordingHotkey(candidate) {
+                                    hotkeyFeedback = store.t("RecordHotkeyInUse")
+                                    hotkeyFeedbackIsError = true
+                                    onResumeHotkey()
+                                } else {
+                                    hotkeyFeedback = "\(store.t("ShotHotkeyActive")): \(candidate.displayText)"
+                                    hotkeyFeedbackIsError = false
+                                    onResumeHotkey()
+                                }
+                            }
+                        )
+                        .frame(width: 170, height: 32)
+
+                        Button {
+                            applyRecordingPreset(.recordingDefault)
+                        } label: {
+                            Text(store.t("RecordHotkeyDefault"))
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(pal.secondaryButtonFg)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(RoundedRectangle(cornerRadius: 6).fill(pal.secondaryButtonBg))
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            applyRecordingPreset(.ctrlF1Preset)
+                        } label: {
+                            Text(store.t("RecordHotkeyCtrlF1"))
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(pal.secondaryButtonFg)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(RoundedRectangle(cornerRadius: 6).fill(pal.secondaryButtonBg))
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
 
                 Text(store.t("ShotHotkeyHint"))
                     .font(.system(size: 12))
                     .foregroundStyle(pal.textSecondary)
 
-                HStack(spacing: 10) {
-                    HotkeyRecorderView(
-                        currentHotkey: store.config.screenshotHotkey,
-                        placeholderText: store.t("ShotHotkeyClickToRecord"),
-                        onRecordingChanged: { recording in
-                            if recording {
-                                onPauseHotkey()
-                            } else {
-                                onResumeHotkey()
-                            }
-                        },
-                        onHotkeyCaptured: { candidate in
-                            if !candidate.isAllowed {
-                                hotkeyFeedback = store.t("ShotHotkeyNotAllowed")
-                                hotkeyFeedbackIsError = true
-                                onResumeHotkey()
-                            } else if !store.applyHotkey(candidate) {
-                                hotkeyFeedback = store.t("ShotHotkeyInUse")
-                                hotkeyFeedbackIsError = true
-                                onResumeHotkey()
-                            } else {
-                                hotkeyFeedback = "\(store.t("ShotHotkeyActive")): \(candidate.displayText)"
-                                hotkeyFeedbackIsError = false
-                            }
-                        }
-                    )
-                    .frame(width: 170, height: 32)
-
-                    Button {
-                        if store.applyHotkey(.default) {
-                            hotkeyFeedback = ""
-                            hotkeyFeedbackIsError = false
-                        } else {
-                            hotkeyFeedback = store.t("ShotHotkeyInUse")
-                            hotkeyFeedbackIsError = true
-                        }
-                    } label: {
-                        Text(store.t("ShotHotkeyDefault"))
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(pal.secondaryButtonFg)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(RoundedRectangle(cornerRadius: 6).fill(pal.secondaryButtonBg))
-                    }
-                    .buttonStyle(.plain)
-
-                    Button {
-                        if store.applyHotkey(.f1Preset) {
-                            hotkeyFeedback = ""
-                            hotkeyFeedbackIsError = false
-                        } else {
-                            hotkeyFeedback = store.t("ShotHotkeyInUse")
-                            hotkeyFeedbackIsError = true
-                        }
-                    } label: {
-                        Text(store.t("ShotHotkeyF1"))
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(pal.secondaryButtonFg)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(RoundedRectangle(cornerRadius: 6).fill(pal.secondaryButtonBg))
-                    }
-                    .buttonStyle(.plain)
-                }
-
                 if !hotkeyFeedback.isEmpty {
                     Text(hotkeyFeedback)
                         .font(.system(size: 11.5))
-                        .foregroundStyle(hotkeyFeedbackIsError ? Color(hex: store.config.performance.colorCritical) : pal.badgeOkFg)
+                        .foregroundStyle(hotkeyFeedbackIsError ? pal.badgeWarnFg : pal.badgeOkFg)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(hotkeyFeedbackIsError ? pal.badgeWarnBg : pal.badgeOkBg))
+                }
+            }
+        }
+
+        // Save Folders Card
+        settingsCard(pal: pal) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    Image(systemName: "folder")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(pal.accentPrimary)
+                        .frame(width: 28, height: 28)
+                        .background(RoundedRectangle(cornerRadius: 7).fill(pal.secondaryButtonBg))
+                    Text(store.t("SaveFolderTitle"))
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(pal.textPrimary)
+                    Spacer()
+                }
+
+                folderRow(
+                    label: store.t("SaveFolderScreenshots"),
+                    path: SaveFolderResolver.chosenPath(configuredPath: store.config.screenshotSaveFolder),
+                    pal: pal,
+                    onChange: { chooseSaveFolder(forRecordings: false) },
+                    onDefault: { applySaveFolder(SaveFolderResolver.desktopPath, forRecordings: false) }
+                )
+
+                folderRow(
+                    label: store.t("SaveFolderRecordings"),
+                    path: SaveFolderResolver.chosenPath(configuredPath: store.config.recordingSaveFolder),
+                    pal: pal,
+                    onChange: { chooseSaveFolder(forRecordings: true) },
+                    onDefault: { applySaveFolder(SaveFolderResolver.desktopPath, forRecordings: true) }
+                )
+
+                Text(store.t("SaveFolderHint"))
+                    .font(.system(size: 12))
+                    .foregroundStyle(pal.textSecondary)
+
+                if !folderError.isEmpty {
+                    Text(folderError)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(pal.badgeWarnFg)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(pal.badgeWarnBg))
                 }
             }
         }
@@ -896,6 +1061,7 @@ struct MainSettingsView: View {
                     .foregroundStyle(pal.textSecondary)
 
                 let toolList: [(String, String)] = [
+                    ("record.circle", store.t("BtnRecord")),
                     ("square.on.circle", store.t("ShotShape")),
                     ("arrow.up.right", store.t("ShotLine")),
                     ("pencil.tip", store.t("ShotPencil")),
@@ -932,6 +1098,112 @@ struct MainSettingsView: View {
     }
 
     // MARK: - Helpers
+
+    private func applyScreenshotPreset(_ preset: ScreenshotHotkeyConfig) {
+        if preset == store.config.recordingHotkey {
+            hotkeyFeedback = store.t("HotkeysSame")
+            hotkeyFeedbackIsError = true
+        } else if store.applyHotkey(preset) {
+            hotkeyFeedback = ""
+            hotkeyFeedbackIsError = false
+        } else {
+            hotkeyFeedback = store.t("ShotHotkeyInUse")
+            hotkeyFeedbackIsError = true
+        }
+    }
+
+    private func applyRecordingPreset(_ preset: ScreenshotHotkeyConfig) {
+        if preset == store.config.screenshotHotkey {
+            hotkeyFeedback = store.t("HotkeysSame")
+            hotkeyFeedbackIsError = true
+        } else if store.applyRecordingHotkey(preset) {
+            hotkeyFeedback = ""
+            hotkeyFeedbackIsError = false
+        } else {
+            hotkeyFeedback = store.t("RecordHotkeyInUse")
+            hotkeyFeedbackIsError = true
+        }
+    }
+
+    private func folderRow(
+        label: String,
+        path: String,
+        pal: ThemePalette,
+        onChange: @escaping () -> Void,
+        onDefault: @escaping () -> Void
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(label)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(pal.textSecondary)
+            HStack(spacing: 8) {
+                Text(path)
+                    .font(.system(size: 12))
+                    .foregroundStyle(pal.textPrimary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(path)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6)
+                            .fill(pal.bgPrimary)
+                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(pal.borderSubtle, lineWidth: 1))
+                    )
+
+                Button(action: onChange) {
+                    Text(store.t("SaveFolderChange"))
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(pal.secondaryButtonFg)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(pal.secondaryButtonBg))
+                }
+                .buttonStyle(.plain)
+
+                Button(action: onDefault) {
+                    Text(store.t("SaveFolderDefault"))
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(pal.secondaryButtonFg)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(pal.secondaryButtonBg))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func chooseSaveFolder(forRecordings: Bool) {
+        let current = forRecordings ? store.config.recordingSaveFolder : store.config.screenshotSaveFolder
+        let panel = NSOpenPanel()
+        panel.title = store.t(forRecordings ? "SaveFolderRecordings" : "SaveFolderScreenshots")
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = SaveFolderResolver.currentURL(configuredPath: current)
+
+        if panel.runModal() == .OK, let url = panel.url {
+            applySaveFolder(url.path, forRecordings: forRecordings)
+        }
+    }
+
+    private func applySaveFolder(_ path: String, forRecordings: Bool) {
+        guard SaveFolderResolver.isWritable(directory: path) else {
+            folderError = store.tf("SaveFolderNotWritableFmt", path)
+            return
+        }
+        folderError = ""
+        store.updateConfig { cfg in
+            if forRecordings {
+                cfg.recordingSaveFolder = path
+            } else {
+                cfg.screenshotSaveFolder = path
+            }
+        }
+    }
 
     @ViewBuilder
     private func appLogoBadge(pal: ThemePalette) -> some View {

@@ -162,6 +162,7 @@ final class StatusBarController: NSObject {
     private var cancellables: Set<AnyCancellable> = []
 
     var onRequestScreenshot: (() -> Void)?
+    var onRequestRecording: (() -> Void)?
     var onRequestOpenSettings: ((Int) -> Void)?
 
     init(store: AppStore) {
@@ -366,6 +367,15 @@ final class StatusBarController: NSObject {
         shotItem.target = self
         menu.addItem(shotItem)
 
+        let recordTitle = store.isRecording ? store.t("TrayStopRecord") : store.t("TrayRecord")
+        let recordItem = NSMenuItem(
+            title: "\(recordTitle)  (\(store.config.recordingHotkey.displayText))",
+            action: #selector(menuToggleRecording),
+            keyEquivalent: ""
+        )
+        recordItem.target = self
+        menu.addItem(recordItem)
+
         let detailItem = NSMenuItem(title: store.t("MenuOpenDetail"), action: #selector(menuOpenDetail), keyEquivalent: "")
         detailItem.target = self
         menu.addItem(detailItem)
@@ -434,6 +444,7 @@ final class StatusBarController: NSObject {
     }
 
     @objc private func menuTakeScreenshot() { onRequestScreenshot?() }
+    @objc private func menuToggleRecording() { onRequestRecording?() }
     @objc private func menuOpenDetail() { toggleFlyout() }
     @objc private func menuSetModeCompact() { store.updateConfig { $0.performance.displayMode = .compact } }
     @objc private func menuSetModeStandard() { store.updateConfig { $0.performance.displayMode = .standard } }

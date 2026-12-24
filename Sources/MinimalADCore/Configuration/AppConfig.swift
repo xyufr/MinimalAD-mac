@@ -75,6 +75,18 @@ public struct ScreenshotHotkeyConfig: Codable, Equatable, Sendable {
         carbonModifiers: 0
     )
 
+    /// Default recording shortcut on macOS: Option+Command+R
+    public static let recordingDefault = ScreenshotHotkeyConfig(
+        keyCode: 15, // kVK_ANSI_R
+        carbonModifiers: optionFlag | cmdFlag
+    )
+
+    /// Ctrl+F1 convenience preset (matches MinimalAD Windows recording default)
+    public static let ctrlF1Preset = ScreenshotHotkeyConfig(
+        keyCode: 122, // kVK_F1
+        carbonModifiers: controlFlag
+    )
+
     public init(keyCode: UInt32, carbonModifiers: UInt32) {
         self.keyCode = keyCode
         self.carbonModifiers = carbonModifiers
@@ -244,6 +256,11 @@ public struct AppConfig: Codable, Equatable, Sendable {
     public var theme: AppTheme = .light
     public var language: AppLanguage = .zhCN
     public var screenshotHotkey: ScreenshotHotkeyConfig = .default
+    public var recordingHotkey: ScreenshotHotkeyConfig = .recordingDefault
+    public var screenshotSelectActiveWindow: Bool = true
+    public var screenshotSaveFolder: String? = nil
+    public var recordingSaveFolder: String? = nil
+    public var recordingMouseEffect: MouseEffect = .colors
     public var screenshotToolChoices: ToolChoices = ToolChoices()
     public var ocrLanguage: String? = nil
     public var autoCheckUpdates: Bool = true
@@ -256,6 +273,11 @@ public struct AppConfig: Codable, Equatable, Sendable {
         self.theme = try container.decodeIfPresent(AppTheme.self, forKey: .theme) ?? .light
         self.language = try container.decodeIfPresent(AppLanguage.self, forKey: .language) ?? .zhCN
         self.screenshotHotkey = try container.decodeIfPresent(ScreenshotHotkeyConfig.self, forKey: .screenshotHotkey) ?? .default
+        self.recordingHotkey = try container.decodeIfPresent(ScreenshotHotkeyConfig.self, forKey: .recordingHotkey) ?? .recordingDefault
+        self.screenshotSelectActiveWindow = try container.decodeIfPresent(Bool.self, forKey: .screenshotSelectActiveWindow) ?? true
+        self.screenshotSaveFolder = try container.decodeIfPresent(String.self, forKey: .screenshotSaveFolder)
+        self.recordingSaveFolder = try container.decodeIfPresent(String.self, forKey: .recordingSaveFolder)
+        self.recordingMouseEffect = try container.decodeIfPresent(MouseEffect.self, forKey: .recordingMouseEffect) ?? .colors
         self.screenshotToolChoices = try container.decodeIfPresent(ToolChoices.self, forKey: .screenshotToolChoices) ?? ToolChoices()
         self.ocrLanguage = try container.decodeIfPresent(String.self, forKey: .ocrLanguage)
         self.autoCheckUpdates = try container.decodeIfPresent(Bool.self, forKey: .autoCheckUpdates) ?? true
@@ -267,5 +289,13 @@ public struct AppConfig: Codable, Equatable, Sendable {
         if !screenshotHotkey.isAllowed {
             screenshotHotkey = .default
         }
+        if !recordingHotkey.isAllowed {
+            recordingHotkey = .recordingDefault
+        }
+        if recordingHotkey == screenshotHotkey {
+            recordingHotkey = (screenshotHotkey == .recordingDefault) ? .ctrlF1Preset : .recordingDefault
+        }
+        screenshotSaveFolder = SaveFolderResolver.normalizedForStorage(screenshotSaveFolder)
+        recordingSaveFolder = SaveFolderResolver.normalizedForStorage(recordingSaveFolder)
     }
 }

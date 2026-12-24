@@ -2,25 +2,31 @@ import Foundation
 import Carbon
 import MinimalADCore
 
-/// Native Carbon global hotkey registration (requires no Accessibility permissions).
+/// Named Carbon global hotkey slots owned by MinimalAD.
+enum HotkeySlot: UInt32, CaseIterable, Sendable {
+    case screenshot = 1
+    case recording = 2
+    case recordingCancelEscape = 3
+}
+
+/// Native Carbon global hotkey manager supporting multiple slots (requires no Accessibility permissions).
 @MainActor
 final class GlobalHotkeyManager {
-    private static var activeInstance: GlobalHotkeyManager?
+    static let shared = GlobalHotkeyManager()
 
-    private nonisolated(unsafe) var hotKeyRef: EventHotKeyRef?
+    private static let signature: OSType = 0x4D414453 // 'MADS'
+
+    private nonisolated(unsafe) var hotKeyRefs: [UInt32: EventHotKeyRef] = [:]
     private nonisolated(unsafe) var eventHandlerRef: EventHandlerRef?
-    private let hotKeyID = EventHotKeyID(signature: OSType(0x4D414453), id: 1) // 'MADS'
-
-    var onHotkeyPressed: (() -> Void)?
-    private(set) var isRegistered: Bool = false
+    private var handlers: [HotkeySlot: () -> Void] = [:]
+    private var registeredSlots: Set<HotkeySlot> = []
 
     init() {
-        Self.activeInstance = self
         installEventHandler()
     }
 
     deinit {
-        if let ref = hotKeyRef {
+        for (_, ref) in hotKeyRefs {
             UnregisterEventHotKey(ref)
         }
         if let handler = eventHandlerRef {
@@ -28,35 +34,57 @@ final class GlobalHotkeyManager {
         }
     }
 
-    @discardableResult
-    func register(_ hotkey: ScreenshotHotkeyConfig) -> Bool {
-        unregister()
-        guard hotkey.isAllowed else { return false }
+    func setHandler(for slot: HotkeySlot, handler: (() -> Void)?) {
+        handlers[slot] = handler
+    }
 
+    func isRegistered(_ slot: HotkeySlot) -> Bool {
+        registeredSlots.contains(slot)
+    }
+
+    @discardableResult
+    func register(_ hotkey: ScreenshotHotkeyConfig, for slot: HotkeySlot) -> Bool {
+        unregister(slot)
+        guard hotkey.isAllowed else { return false }
+        return registerRaw(keyCode: hotkey.keyCode, carbonModifiers: hotkey.carbonModifiers, for: slot)
+    }
+
+    @discardableResult
+    func registerEscape(for slot: HotkeySlot = .recordingCancelEscape) -> Bool {
+        unregister(slot)
+        return registerRaw(keyCode: 53, carbonModifiers: 0, for: slot) // kVK_Escape = 53
+    }
+
+    private func registerRaw(keyCode: UInt32, carbonModifiers: UInt32, for slot: HotkeySlot) -> Bool {
+        let hotKeyID = EventHotKeyID(signature: Self.signature, id: slot.rawValue)
         var ref: EventHotKeyRef?
         let status = RegisterEventHotKey(
-            hotkey.keyCode,
-            hotkey.carbonModifiers,
+            keyCode,
+            carbonModifiers,
             hotKeyID,
             GetApplicationEventTarget(),
             0,
             &ref
         )
         if status == noErr, let ref {
-            hotKeyRef = ref
-            isRegistered = true
+            hotKeyRefs[slot.rawValue] = ref
+            registeredSlots.insert(slot)
             return true
         }
-        isRegistered = false
+        registeredSlots.remove(slot)
         return false
     }
 
-    func unregister() {
-        if let ref = hotKeyRef {
+    func unregister(_ slot: HotkeySlot) {
+        if let ref = hotKeyRefs.removeValue(forKey: slot.rawValue) {
             UnregisterEventHotKey(ref)
-            hotKeyRef = nil
         }
-        isRegistered = false
+        registeredSlots.remove(slot)
+    }
+
+    private func handlePressed(id: UInt32) {
+        guard let slot = HotkeySlot(rawValue: id) else { return }
+        handlers[slot]?()
     }
 
     private func installEventHandler() {
@@ -76,9 +104,10 @@ final class GlobalHotkeyManager {
                 nil,
                 &hkID
             )
-            if err == noErr && hkID.signature == OSType(0x4D414453) && hkID.id == 1 {
+            if err == noErr && hkID.signature == GlobalHotkeyManager.signature {
+                let rawId = hkID.id
                 Task { @MainActor in
-                    GlobalHotkeyManager.activeInstance?.onHotkeyPressed?()
+                    GlobalHotkeyManager.shared.handlePressed(id: rawId)
                 }
             }
             return noErr

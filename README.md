@@ -1,8 +1,8 @@
-# MinimalAD for macOS — Lightweight Native Performance Monitor & Screenshot Tool (v1.0.8)
+# MinimalAD for macOS — Lightweight Native Performance Monitor, Screenshot & Screen Recording Tool (v1.0.10)
 
 **English** | [简体中文](README.zh-CN.md)
 
-**MinimalAD for macOS** is the native macOS companion aligned with [MinimalAD](https://github.com/xyufr/MinimalAD) **v1.0.8**, built with **Swift 6 + AppKit + SwiftUI + Darwin/Mach/IOKit/ScreenCaptureKit/Vision/Security**, focusing on **Real-Time Performance Monitoring**, **Screenshot & Scrolling Capture**, **Startup Programs**, and **Safe System Cleanup**.
+**MinimalAD for macOS** is the native macOS companion aligned with [MinimalAD](https://github.com/xyufr/MinimalAD) **v1.0.10**, built with **Swift 6 + AppKit + SwiftUI + Darwin/Mach/IOKit/ScreenCaptureKit/AVFoundation/Vision/Security**, focusing on **Real-Time Performance Monitoring**, **Screenshot & Scrolling Capture**, **Screen Recording**, **Startup Programs**, and **Safe System Cleanup**.
 
 ![MinimalAD for macOS Overview](docs/images/minimalad-mac-overview.jpg)
 
@@ -12,11 +12,16 @@
   - **6 Live Metrics**: `CPU` (overall + per-core), `RAM`, `GPU`, `SSD`, `NET`, and `APP`.
   - **3 Display Modes** (`Compact` / `Standard` / `Graph`) and **3 Placement Modes** (`Menu Bar Strip` / `Floating HUD` / `Icon Only`), plus click-to-expand detail panel with rotating Pin icon, Close button, `60s` / `5m` / `30m` / `24h` charts, per-core bars, Top 10 processes with `[DEV]` tags, and CSV export.
 - **Screenshot, Redaction, OCR & Scrolling Capture**:
-  - Customizable global hotkey (default `⌥⌘A`, supports `F1`–`F20` and `⌘/⌥/⌃` combinations), **active window pre-selection**, default save to **Desktop**, and **remembered per-tool annotation options** + multi-display Retina capture via **ScreenCaptureKit**.
+  - Customizable global hotkey (default `⌥⌘A`, supports `F1`–`F20` and `⌘/⌥/⌃` combinations), **toggleable active window pre-selection**, customizable **save folders** (default **Desktop**), and **remembered per-tool annotation options** + multi-display Retina capture via **ScreenCaptureKit**.
   - **Annotation & Redaction**: Rectangle/Ellipse, Arrow/Line/Polyline, Pencil, Highlighter, **7 Mosaic/Blur/Mask modes** (brush mosaic, rectangle/ellipse mosaic, solid blackout, soft blur, solid color rectangle/ellipse, 3 fine/medium/coarse strengths), inline Text, Eraser, and 15×15 Color Picker magnifier.
   - **OCR Text Recognition (`⌘T`)**: Local Apple **Vision** text recognition with multi-language selector, CJK whitespace cleanup, editable text preview, and one-click copy.
   - **Scrolling Screenshot**: Automatic/manual vertical scroll stitching with fixed header/footer & **floating banner / content-change** handling, draggable bottom-edge resize handle, lazy slice preview, and **PNG / JPEG / BMP / lossless multi-page A4 PDF** export.
   - **Pin to Screen**: Always-on-top floating image with cursor-anchored scroll zoom (`0.2x`–`5x`).
+- **Screen Recording (MP4)**:
+  - Press `⌥⌘R` (customizable under **Capture**, with `⌃F1` preset), click **Record** next to **Screenshot**, or use the menu bar menu to drag an area or click for the whole display.
+  - Before starting, drag the edges or corners of the blue frame to resize, or the round center handle to move the area, while interacting freely with windows underneath. Press **Start** (or `⌥⌘R` again) to record, and **Stop** (or `⌥⌘R`) to finish.
+  - Records **H.264 + AAC** MP4 up to **30 fps** with **system audio** (no microphone, toggleable mute button) and the mouse pointer via native **ScreenCaptureKit + AVFoundation**, excluding the control bar and red recording border from the video. Saves directly to your chosen folder (default **Desktop**) and reveals the file in Finder. **Cancel** or `Esc` moves the recording to the **Trash**.
+  - Switchable mouse demonstration effects (saved across sessions): **colored halo & click rings** (left red, right blue), **smooth click magnifying lens** (enlarges the clicked spot without colors), or **off**. Areas larger than 4096 × 2304 pixels are scaled down proportionally.
 - **Startup Programs & Safe Cleanup**:
   - **Startup Tab**: Inspects `LaunchAgents` and `LaunchDaemons`, verifies code signatures via native `Security.framework`, highlights factual notes, reveals files in Finder, and toggles user LaunchAgents without deleting plists.
   - **Cleanup Tab**: Safely scans and cleans macOS temporary files, app caches, old logs, crash reports, Xcode DerivedData, and Trash with 24-hour recency guards, keep-together folders, and symlink protection.

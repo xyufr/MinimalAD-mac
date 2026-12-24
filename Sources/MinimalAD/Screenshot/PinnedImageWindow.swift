@@ -14,11 +14,18 @@ final class PinnedImageWindowController: NSObject, NSWindowDelegate {
     private let panel: PinnedImagePanel
     private let image: CGImage
     private let langProvider: () -> AppLanguage
+    private let saveDirectoryProvider: () -> URL
     var onClosed: (() -> Void)?
 
-    init(image: CGImage, screenRect: NSRect, langProvider: @escaping () -> AppLanguage) {
+    init(
+        image: CGImage,
+        screenRect: NSRect,
+        langProvider: @escaping () -> AppLanguage,
+        saveDirectoryProvider: @escaping () -> URL = { SaveFolderResolver.desktopURL }
+    ) {
         self.image = image
         self.langProvider = langProvider
+        self.saveDirectoryProvider = saveDirectoryProvider
 
         let p = PinnedImagePanel(
             contentRect: screenRect,
@@ -49,7 +56,7 @@ final class PinnedImageWindowController: NSObject, NSWindowDelegate {
         }
         view.onSave = { [weak self] in
             guard let self else { return }
-            ScreenshotOutput.saveImage(self.image, lang: self.langProvider())
+            ScreenshotOutput.saveImage(self.image, lang: self.langProvider(), directoryURL: self.saveDirectoryProvider())
         }
         p.contentView = view
     }

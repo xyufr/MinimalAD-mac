@@ -23,6 +23,7 @@ final class ScreenshotOverlayController: NSObject {
     init(
         display: CapturedDisplay,
         lang: AppLanguage,
+        saveDirectoryURL: URL = SaveFolderResolver.desktopURL,
         suggestedSelection: PixelRect? = nil,
         initialChoices: ToolChoices = ToolChoices(),
         onChoicesChanged: ((ToolChoices) -> Void)? = nil
@@ -48,6 +49,7 @@ final class ScreenshotOverlayController: NSObject {
         self.canvasView = ScreenshotCanvasView(
             display: display,
             lang: lang,
+            saveDirectoryURL: saveDirectoryURL,
             suggestedSelection: suggestedSelection,
             initialChoices: initialChoices,
             onChoicesChanged: onChoicesChanged
@@ -138,6 +140,7 @@ private final class ScreenshotCanvasView: NSView {
 
     private let display: CapturedDisplay
     private let lang: AppLanguage
+    private let saveDirectoryURL: URL
 
     private var history = UndoHistory<ScreenshotAnnotation>()
     private var selection: PixelRect = .zero
@@ -191,12 +194,14 @@ private final class ScreenshotCanvasView: NSView {
     init(
         display: CapturedDisplay,
         lang: AppLanguage,
+        saveDirectoryURL: URL = SaveFolderResolver.desktopURL,
         suggestedSelection: PixelRect? = nil,
         initialChoices: ToolChoices = ToolChoices(),
         onChoicesChanged: ((ToolChoices) -> Void)? = nil
     ) {
         self.display = display
         self.lang = lang
+        self.saveDirectoryURL = saveDirectoryURL
         var normalized = initialChoices
         normalized.normalize()
         self.choices = normalized
@@ -1095,7 +1100,7 @@ private final class ScreenshotCanvasView: NSView {
         commitPending()
         if let img = renderResult() {
             window?.level = .normal
-            let saved = ScreenshotOutput.saveImage(img, lang: lang)
+            let saved = ScreenshotOutput.saveImage(img, lang: lang, directoryURL: saveDirectoryURL)
             if saved {
                 onFinish?()
             } else {

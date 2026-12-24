@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_NAME="MinimalAD"
-VERSION="${RELEASE_VERSION:-1.0.8}"
+VERSION="${RELEASE_VERSION:-1.0.10}"
 DIST_DIR="$ROOT_DIR/dist"
 APP_BUNDLE="$DIST_DIR/${APP_NAME}.app"
 ZIP_NAME="${APP_NAME}-${VERSION}.app.zip"

@@ -30,7 +30,7 @@ enum ScreenshotOutput {
     }
 
     @discardableResult
-    static func saveImage(_ cgImage: CGImage, lang: AppLanguage) -> Bool {
+    static func saveImage(_ cgImage: CGImage, lang: AppLanguage, directoryURL: URL? = nil) -> Bool {
         let panel = NSSavePanel()
         panel.title = L10n.text("ShotSaveTitle", lang: lang)
         panel.allowedContentTypes = [.png, .jpeg, .bmp, .pdf]
@@ -40,7 +40,7 @@ enum ScreenshotOutput {
         let fmt = DateFormatter()
         fmt.dateFormat = "yyyyMMdd_HHmmss"
         panel.nameFieldStringValue = "MinimalAD_\(fmt.string(from: Date())).png"
-        panel.directoryURL = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first
+        panel.directoryURL = directoryURL ?? SaveFolderResolver.desktopURL
 
         guard panel.runModal() == .OK, let url = panel.url else {
             return false
@@ -71,7 +71,7 @@ enum ScreenshotOutput {
         }
     }
 
-    static func askPdfURL(lang: AppLanguage) -> URL? {
+    static func askPdfURL(lang: AppLanguage, directoryURL: URL? = nil) -> URL? {
         let panel = NSSavePanel()
         panel.title = L10n.text("ShotSavePdf", lang: lang)
         panel.allowedContentTypes = [.pdf]
@@ -81,7 +81,7 @@ enum ScreenshotOutput {
         let fmt = DateFormatter()
         fmt.dateFormat = "yyyyMMdd_HHmmss"
         panel.nameFieldStringValue = "MinimalAD_\(fmt.string(from: Date())).pdf"
-        panel.directoryURL = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first
+        panel.directoryURL = directoryURL ?? SaveFolderResolver.desktopURL
 
         return panel.runModal() == .OK ? panel.url : nil
     }

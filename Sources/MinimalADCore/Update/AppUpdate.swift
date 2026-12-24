@@ -132,7 +132,7 @@ public struct AppRelease: Equatable, Sendable {
 }
 
 public enum AppUpdater {
-    public static let currentVersion = SemanticVersion(1, 0, 8)
+    public static let currentVersion = SemanticVersion(1, 0, 10)
     public static let latestReleaseURL = URL(string: "https://api.github.com/repos/xyufr/MinimalAD-mac/releases/latest")!
 
     public static func checkLatest(current: SemanticVersion = currentVersion) async throws -> AppRelease? {

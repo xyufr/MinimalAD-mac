@@ -21,7 +21,7 @@ jobs:
 
       - name: Package MinimalAD.app.zip
         env:
-          RELEASE_VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && format('{0}', github.ref_name) || '1.0.8' }}
+          RELEASE_VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && format('{0}', github.ref_name) || '1.0.10' }}
         run: |
           VERSION="${RELEASE_VERSION#v}"
           chmod +x scripts/build-app.sh scripts/package-release.sh scripts/generate-icon.swift
@@ -35,11 +35,12 @@ jobs:
           body: |
             ## MinimalAD for macOS (${{ github.ref_name }})
 
-            Native macOS lightweight **Performance Monitor**, **Screenshot / OCR / Scrolling Capture**, **Startup Programs**, and **Safe System Cleanup** utility aligned with [MinimalAD](https://github.com/xyufr/MinimalAD).
+            Native macOS lightweight **Performance Monitor**, **Screenshot / OCR / Scrolling Capture**, **Screen Recording**, **Startup Programs**, and **Safe System Cleanup** utility aligned with [MinimalAD](https://github.com/xyufr/MinimalAD).
 
             ### Highlights
             - **Menu Bar & Floating HUD Performance Monitor**: Real-time CPU (overall + per-core), RAM, GPU, SSD, Network, and App usage via native Mach / IOKit / sysctl / libproc APIs (`Compact` / `Standard` / `Graph` modes, `60s`–`24h` charts, rotating Pin icon + Close button, Top 10 processes, CSV export).
-            - **Screenshot & Annotation**: Global hotkey (default `⌥⌘A`, customizable to `F1`–`F20` or modifier combos) with **active window pre-selection**, **Desktop** default save folder, **remembered per-tool options**, Retina multi-display capture, 7 mosaic/blur/solid mask modes, inline text, undoable eraser, 15×15 color picker, and screen pinning with scroll zoom.
+            - **Screenshot & Annotation**: Global hotkey (default `⌥⌘A`, customizable to `F1`–`F20` or modifier combos) with **toggleable active window pre-selection**, customizable **save folders** (default Desktop), **remembered per-tool options**, Retina multi-display capture, 7 mosaic/blur/solid mask modes, inline text, undoable eraser, 15×15 color picker, and screen pinning with scroll zoom.
+            - **Screen Recording (MP4)**: Global hotkey (default `⌥⌘R`, or `⌃F1` preset) to pick an area or whole display, adjust the frame with edge/corner resize handles and a center move handle before clicking **Start**, and record H.264 + AAC system audio up to 30 fps via native ScreenCaptureKit & AVFoundation. Includes pause/resume, mute, `Esc` cancel-to-Trash, Finder reveal on stop, and switchable mouse effects (**colored halo & click rings**, **smooth click magnifying lens**, or **off**).
             - **Vision OCR (`⌘T`)**: Local multi-language text recognition with CJK whitespace cleanup.
             - **Scrolling Screenshot**: Automatic & manual vertical scroll stitching resilient to floating banners, dynamic ads, and horizontal marquees, with bottom-edge resize handle, preview, and PNG / JPEG / BMP / lossless multi-page A4 PDF export.
             - **Startup & Cleanup Tabs**: Inspect `LaunchAgents` / `LaunchDaemons` with native `Security.framework` signature checks, toggle user LaunchAgents, delete orphaned missing-file plists, and safely scan & clean macOS caches, temp files, logs, crash reports, Xcode DerivedData, and Trash.

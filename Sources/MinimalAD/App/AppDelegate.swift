@@ -7,7 +7,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var store: AppStore!
     private var statusBarController: StatusBarController!
     private var screenshotManager: ScreenshotManager!
+    private var recordingManager: RecordingManager!
     private var settingsWindow: NSWindow?
+    private var isTerminating: Bool = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Start as accessory (menu bar app) unless settings window is opened
@@ -22,10 +24,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         store = AppStore()
         screenshotManager = ScreenshotManager(store: store)
+        recordingManager = RecordingManager(store: store)
         statusBarController = StatusBarController(store: store)
 
         store.onRequestScreenshot = { [weak self] in
             self?.triggerScreenshot(delayMs: 180)
+        }
+        store.onRequestRecording = { [weak self] in
+            self?.toggleRecording(delayMs: 220, fromMainWindow: true)
         }
         store.onRequestToggleFlyout = { [weak self] in
             self?.statusBarController.toggleFlyout()
@@ -36,9 +42,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         store.onHotkeyChangeRequested = { [weak self] newHotkey in
             self?.screenshotManager.registerHotkey(newHotkey) ?? false
         }
+        store.onRecordingHotkeyChangeRequested = { [weak self] newHotkey in
+            self?.recordingManager.registerHotkey(newHotkey) ?? false
+        }
+
+        recordingManager.onRequestToggleRecording = { [weak self] in
+            self?.toggleRecording(delayMs: 0, fromMainWindow: false)
+        }
 
         statusBarController.onRequestScreenshot = { [weak self] in
             self?.triggerScreenshot(delayMs: 180)
+        }
+        statusBarController.onRequestRecording = { [weak self] in
+            self?.toggleRecording(delayMs: 220, fromMainWindow: false)
         }
         statusBarController.onRequestOpenSettings = { [weak self] tab in
             self?.openSettingsWindow(tab: tab)
@@ -57,12 +73,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        isTerminating = true
+        recordingManager?.finishForTermination()
         store?.monitorService.stop()
     }
 
     private func triggerScreenshot(delayMs: UInt64) {
         statusBarController.hideFlyout()
         screenshotManager.startCapture(delayMs: delayMs)
+    }
+
+    private func toggleRecording(delayMs: UInt64, fromMainWindow: Bool) {
+        if recordingManager.startOrStop() {
+            return
+        }
+        statusBarController.hideFlyout()
+        let shouldRestoreSettings = fromMainWindow && (settingsWindow?.isVisible == true)
+        if shouldRestoreSettings {
+            settingsWindow?.orderOut(nil)
+        }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let url = await self.recordingManager.record(delayMs: delayMs)
+            guard !self.isTerminating else { return }
+            if shouldRestoreSettings {
+                self.openSettingsWindow(tab: self.store.selectedSettingsTab)
+            }
+            if let url {
+                NSWorkspace.shared.activateFileViewerSelecting([url])
+            }
+        }
     }
 
     func openSettingsWindow(tab: Int = 0) {
@@ -79,9 +119,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             store: store,
             onPauseHotkey: { [weak self] in
                 self?.screenshotManager.pauseHotkeyForRecording()
+                self?.recordingManager.pauseHotkey()
             },
             onResumeHotkey: { [weak self] in
                 self?.screenshotManager.resumeHotkeyAfterRecording()
+                self?.recordingManager.resumeHotkey()
             }
         )
 
