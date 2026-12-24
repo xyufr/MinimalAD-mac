@@ -22,6 +22,25 @@
   - **Cleanup Tab**: Safely scans and cleans macOS temporary files, app caches, old logs, crash reports, Xcode DerivedData, and Trash with 24-hour recency guards, keep-together folders, and symlink protection.
 - **3 Themes, 3 Languages & Update Check**: `Light` / `Sunny` / `Dark` themes, `English` / `简体中文` / `Français` UI, and GitHub Releases update checking.
 
+## Install & First Launch
+
+Download `MinimalAD-*.app.zip` from [GitHub Releases](https://github.com/xyufr/MinimalAD-mac/releases), unzip it, and drag **MinimalAD.app** into **Applications**.
+
+### Opening a Downloaded App for the First Time
+
+On first launch, macOS will show *"Apple could not verify "MinimalAD" is free of malware"*. This happens because the app is ad-hoc signed and not notarized with an Apple Developer ID, not because the app is unsafe. Click **Done** (do **not** click *Move to Bin*), then:
+
+1. Open **System Settings › Privacy & Security** and scroll down to **Security**.
+2. On the line *"MinimalAD" was blocked to protect your Mac*, click **Open Anyway**.
+3. Authenticate with your password or Touch ID, then click **Open** in the confirmation dialog. After that, MinimalAD opens normally.
+
+> Alternatively, remove the download quarantine attribute in Terminal: `xattr -dr com.apple.quarantine /Applications/MinimalAD.app`
+
+### Screen Recording Permission
+
+- Grant **Screen & System Audio Recording** permission for **MinimalAD** in **System Settings › Privacy & Security**, then relaunch MinimalAD (optional: grant **Accessibility** for automatic scrolling screenshots).
+- Because release builds are ad-hoc signed, after upgrading to a newer version macOS may require refreshing the permission: remove the old **MinimalAD** entry with `−` and re-enable it (or run `tccutil reset ScreenCapture com.xyufr.MinimalAD`), and make sure only `/Applications/MinimalAD.app` is launched.
+
 ## Build & Run
 
 Requires **macOS 14 (Sonoma)+** and Swift 6 / Xcode 16+.

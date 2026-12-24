@@ -24,6 +24,27 @@
 
 ---
 
+## 安装与首次打开
+
+从 [GitHub Releases](https://github.com/xyufr/MinimalAD-mac/releases) 下载 `MinimalAD-*.app.zip` 并解压，将 **MinimalAD.app** 拖入 **应用程序（Applications）** 文件夹。
+
+### 下载的应用首次打开
+
+第一次打开时，macOS 会提示“Apple 无法验证“MinimalAD”是否包含恶意软件”。这是因为应用仅做了 ad-hoc 签名、未经 Apple 公证，并非应用有问题。请点 **完成**（不要点“移到废纸篓”），然后：
+
+1. 打开 **系统设置 › 隐私与安全性**，向下滚动到 **安全性**。
+2. 在“已阻止使用“MinimalAD”，以保护 Mac”一行点 **仍要打开**。
+3. 输入密码（或使用触控 ID），在随后的对话框中点 **打开**。之后即可正常双击启动。
+
+> 也可以在终端执行 `xattr -dr com.apple.quarantine /Applications/MinimalAD.app` 移除下载隔离标记。
+
+### 截图与权限提示
+
+- 首次使用截图功能时，需要在 **系统设置 › 隐私与安全性 › 录屏与系统录音** 中开启 **MinimalAD**，然后重启 MinimalAD 生效（自动滚动长截屏还需可选开启 **辅助功能** 权限）。
+- 由于发布包采用 ad-hoc 签名，升级覆盖新版本后若截图再次提示权限，请在 **录屏与系统录音** 中选中旧的 **MinimalAD** 点左下角 `−` 移除后重新开启（或在终端执行 `tccutil reset ScreenCapture com.xyufr.MinimalAD` 后重新授权），并确保只从 `/Applications/MinimalAD.app` 启动。
+
+---
+
 ## 构建与运行
 
 系统要求：**macOS 14 (Sonoma) 或更高版本**，Xcode 16+ / Swift 6。
