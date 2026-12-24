@@ -64,6 +64,7 @@ final class PerformanceFlyoutController: NSObject, NSWindowDelegate {
 
         p.setFrameOrigin(origin)
         store.monitorService.detailPanelOpen = true
+        store.syncFlyoutSnapshot()
         p.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         installOutsideClickMonitor()
@@ -96,6 +97,7 @@ final class PerformanceFlyoutController: NSObject, NSWindowDelegate {
 
         let root = PerformanceFlyoutView(
             store: store,
+            telemetry: store.telemetry,
             onOpenSettings: { [weak self] in
                 self?.hide()
                 self?.onOpenSettings?()
@@ -221,7 +223,7 @@ final class StatusBarController: NSObject {
     }
 
     private func bindStore() {
-        store.$latestSnapshot
+        store.telemetry.$latestSnapshot
             .receive(on: DispatchQueue.main)
             .sink { [weak self] snap in
                 self?.updateTelemetry(snap)

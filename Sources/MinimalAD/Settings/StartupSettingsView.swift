@@ -2,20 +2,46 @@ import SwiftUI
 import AppKit
 import MinimalADCore
 
-struct StartupSettingsView: View {
-    @ObservedObject var store: AppStore
+@MainActor
+public final class StartupViewModel: ObservableObject {
+    @Published public var report: StartupReport? = nil {
+        didSet { recomputeDerived() }
+    }
+    @Published public var isLoading: Bool = false
+    @Published public var isSwitching: Bool = false
+    @Published public var hideApple: Bool = true {
+        didSet { recomputeDerived() }
+    }
+    @Published public var enabledOnly: Bool = true {
+        didSet { recomputeDerived() }
+    }
+    @Published public var selectedItemId: String? = nil
 
-    @State private var report: StartupReport? = nil
-    @State private var isLoading: Bool = false
-    @State private var isSwitching: Bool = false
-    @State private var hideApple: Bool = true
-    @State private var enabledOnly: Bool = true
-    @State private var selectedItemId: String? = nil
+    public private(set) var visibleItems: [StartupItem] = []
+    public private(set) var enabledCount: Int = 0
+    public private(set) var notesCount: Int = 0
+    public private(set) var hiddenDisabledCount: Int = 0
+    public private(set) var hiddenAppleCount: Int = 0
 
-    private var visibleItems: [StartupItem] {
-        guard let report else { return [] }
+    public init() {}
+
+    public var selectedItem: StartupItem? {
+        guard let id = selectedItemId else { return nil }
+        return visibleItems.first { $0.id == id }
+    }
+
+    private func recomputeDerived() {
+        guard let report else {
+            visibleItems = []
+            enabledCount = 0
+            notesCount = 0
+            hiddenDisabledCount = 0
+            hiddenAppleCount = 0
+            return
+        }
+
         let candidates = report.items.filter { !hideApple || !$0.isAppleSystem }
-        return candidates
+        let rows = candidates
             .filter { !enabledOnly || $0.state != .disabled }
             .sorted { lhs, rhs in
                 let lDisabled = lhs.state == .disabled
@@ -23,15 +49,121 @@ struct StartupSettingsView: View {
                 if lDisabled != rDisabled { return !lDisabled }
                 return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
             }
+
+        visibleItems = rows
+        enabledCount = rows.filter { $0.state == .enabled }.count
+        notesCount = rows.filter { !$0.notes.isEmpty }.count
+        hiddenDisabledCount = candidates.count - rows.count
+        hiddenAppleCount = report.items.count - candidates.count
     }
 
-    private var selectedItem: StartupItem? {
-        guard let id = selectedItemId else { return nil }
-        return visibleItems.first { $0.id == id }
+    public func ensureLoaded() async {
+        guard report == nil && !isLoading else { return }
+        await loadStartup()
     }
+
+    public func loadStartup() async {
+        guard !isLoading && !isSwitching else { return }
+        isLoading = true
+        defer { isLoading = false }
+
+        let loaded = await Task.detached(priority: .userInitiated) {
+            StartupInventory.read()
+        }.value
+        report = loaded
+        if let sel = selectedItemId, !loaded.items.contains(where: { $0.id == sel }) {
+            selectedItemId = nil
+        }
+    }
+
+    public func toggleItem(_ item: StartupItem, store: AppStore) async {
+        guard let target = item.switchTarget, !isLoading && !isSwitching else { return }
+        let enable = (item.state == .disabled)
+        isSwitching = true
+        defer { isSwitching = false }
+
+        let res = await Task.detached(priority: .userInitiated) {
+            StartupInventory.setEnabled(target, enabled: enable)
+        }.value
+
+        if res == .done, var cur = report {
+            let newState: StartupState = enable ? .enabled : .disabled
+            cur.items = cur.items.map { existing in
+                guard existing.switchTarget == target else { return existing }
+                var copy = existing
+                copy.state = newState
+                return copy
+            }
+            report = cur
+        }
+
+        switch res {
+        case .done where enable:
+            store.setStatus(key: "StartupEnabledFmt", item.name)
+        case .done:
+            let key = enabledOnly ? "StartupDisabledHiddenFmt" : "StartupDisabledFmt"
+            store.setStatus(key: key, item.name)
+        case .notFound:
+            store.setStatus(key: "StartupSwitchNotFoundFmt", item.name)
+        case .needsAdmin:
+            store.setStatus(key: "StartupSwitchNeedsAdminFmt", item.name)
+        case .cancelled, .failed:
+            store.setStatus(key: "StartupSwitchFailedFmt", item.name)
+        }
+    }
+
+    public func deleteOrphanedItem(_ item: StartupItem, store: AppStore) async {
+        guard !isLoading && !isSwitching else { return }
+
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = store.t("StartupDeleteConfirmTitle")
+        var body = store.tf("StartupDeleteConfirmFmt", item.name, item.location)
+        if item.source != .userLaunchAgent {
+            body += "\n\n" + store.t("StartupDeleteConfirmAdmin")
+        }
+        alert.informativeText = body
+        alert.addButton(withTitle: store.t("StartupDelete"))
+        alert.addButton(withTitle: store.t("ShotCancel"))
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+        isSwitching = true
+        defer { isSwitching = false }
+
+        let res = await Task.detached(priority: .userInitiated) {
+            StartupInventory.removeOrphanedPlist(item)
+        }.value
+
+        if res == .done, var cur = report {
+            cur.items.removeAll { $0.id == item.id }
+            report = cur
+            if selectedItemId == item.id {
+                selectedItemId = nil
+            }
+        }
+
+        switch res {
+        case .done:
+            store.setStatus(key: "StartupDeletedFmt", item.name)
+        case .cancelled:
+            store.setStatus(key: "StartupDeleteCancelledFmt", item.name)
+        case .notFound:
+            store.setStatus(key: "StartupSwitchNotFoundFmt", item.name)
+        case .needsAdmin:
+            store.setStatus(key: "StartupSwitchNeedsAdminFmt", item.name)
+        case .failed:
+            store.setStatus(key: "StartupDeleteFailedFmt", item.name)
+        }
+    }
+}
+
+struct StartupSettingsView: View {
+    @ObservedObject var store: AppStore
+    @ObservedObject var model: StartupViewModel
 
     var body: some View {
         let pal = store.palette
+        let rows = model.visibleItems
 
         VStack(alignment: .leading, spacing: 12) {
             // Header & Controls Card
@@ -43,7 +175,7 @@ struct StartupSettingsView: View {
                             .foregroundStyle(pal.textPrimary)
                         Spacer()
                         Button {
-                            Task { await loadStartup() }
+                            Task { await model.loadStartup() }
                         } label: {
                             HStack(spacing: 5) {
                                 Image(systemName: "arrow.clockwise")
@@ -56,7 +188,7 @@ struct StartupSettingsView: View {
                             .background(RoundedRectangle(cornerRadius: 6).fill(pal.secondaryButtonBg))
                         }
                         .buttonStyle(.plain)
-                        .disabled(isLoading || isSwitching)
+                        .disabled(model.isLoading || model.isSwitching)
                     }
 
                     Text(store.t("StartupDesc"))
@@ -65,30 +197,23 @@ struct StartupSettingsView: View {
                         .fixedSize(horizontal: false, vertical: true)
 
                     HStack(spacing: 18) {
-                        Toggle(store.t("StartupHideApple"), isOn: $hideApple)
+                        Toggle(store.t("StartupHideApple"), isOn: $model.hideApple)
                             .toggleStyle(.checkbox)
-                        Toggle(store.t("StartupEnabledOnly"), isOn: $enabledOnly)
+                        Toggle(store.t("StartupEnabledOnly"), isOn: $model.enabledOnly)
                             .toggleStyle(.checkbox)
                         Spacer()
                     }
                     .font(.system(size: 12))
                     .foregroundStyle(pal.textPrimary)
 
-                    if let report {
-                        let candidates = report.items.filter { !hideApple || !$0.isAppleSystem }
-                        let rows = visibleItems
-                        let enabledCount = rows.filter { $0.state == .enabled }.count
-                        let notesCount = rows.filter { !$0.notes.isEmpty }.count
-                        let hiddenDisabled = candidates.count - rows.count
-                        let hiddenApple = report.items.count - candidates.count
-
+                    if let report = model.report {
                         Text(store.tf(
                             "StartupSummaryFmt",
                             rows.count,
-                            enabledCount,
-                            notesCount,
-                            hiddenDisabled,
-                            hiddenApple
+                            model.enabledCount,
+                            model.notesCount,
+                            model.hiddenDisabledCount,
+                            model.hiddenAppleCount
                         ))
                         .font(.system(size: 11.5))
                         .foregroundStyle(pal.textSecondary)
@@ -133,8 +258,7 @@ struct StartupSettingsView: View {
 
                         Divider().overlay(pal.borderSubtle)
 
-                        let rows = visibleItems
-                        if rows.isEmpty && !isLoading {
+                        if rows.isEmpty && !model.isLoading {
                             Text(store.t("StartupEmpty"))
                                 .font(.system(size: 12))
                                 .foregroundStyle(pal.textSecondary)
@@ -153,10 +277,10 @@ struct StartupSettingsView: View {
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    .opacity(isLoading ? 0.25 : 1.0)
-                    .allowsHitTesting(!isLoading)
+                    .opacity(model.isLoading ? 0.25 : 1.0)
+                    .allowsHitTesting(!model.isLoading)
 
-                    if isLoading {
+                    if model.isLoading {
                         VStack(spacing: 8) {
                             ProgressView()
                                 .controlSize(.regular)
@@ -171,12 +295,12 @@ struct StartupSettingsView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             // Selected Item Detail & Actions
-            if let item = selectedItem {
+            if let item = model.selectedItem {
                 card(pal: pal) {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack(spacing: 8) {
                             Button {
-                                Task { await toggleItem(item) }
+                                Task { await model.toggleItem(item, store: store) }
                             } label: {
                                 Text(store.t(item.state == .disabled ? "StartupEnable" : "StartupDisable"))
                                     .font(.system(size: 12, weight: .semibold))
@@ -186,7 +310,7 @@ struct StartupSettingsView: View {
                                     .background(RoundedRectangle(cornerRadius: 6).fill(item.canSwitch ? pal.accentPrimary : pal.secondaryButtonBg))
                             }
                             .buttonStyle(.plain)
-                            .disabled(!item.canSwitch || isLoading || isSwitching)
+                            .disabled(!item.canSwitch || model.isLoading || model.isSwitching)
                             .help(store.t(item.canSwitch ? "StartupToggleHint" : "StartupNoSwitchHint"))
 
                             Button {
@@ -206,7 +330,7 @@ struct StartupSettingsView: View {
 
                             if item.notes.contains(.fileMissing) && !item.name.hasPrefix("com.apple.") {
                                 Button {
-                                    Task { await deleteOrphanedItem(item) }
+                                    Task { await model.deleteOrphanedItem(item, store: store) }
                                 } label: {
                                     HStack(spacing: 4) {
                                         Image(systemName: "trash")
@@ -219,7 +343,7 @@ struct StartupSettingsView: View {
                                     .background(RoundedRectangle(cornerRadius: 6).fill(Color(hex: store.config.performance.colorCritical)))
                                 }
                                 .buttonStyle(.plain)
-                                .disabled(isLoading || isSwitching)
+                                .disabled(model.isLoading || model.isSwitching)
                                 .help(store.t("StartupDeleteHint"))
                             }
 
@@ -250,15 +374,13 @@ struct StartupSettingsView: View {
             }
         }
         .onAppear {
-            if report == nil && !isLoading {
-                Task { await loadStartup() }
-            }
+            Task { await model.ensureLoaded() }
         }
     }
 
     @ViewBuilder
     private func startupRow(item: StartupItem, pal: ThemePalette) -> some View {
-        let isSelected = selectedItemId == item.id
+        let isSelected = model.selectedItemId == item.id
         let isEnabled = item.state == .enabled
         let pub = publisherText(for: item)
         let notes = notesText(for: item)
@@ -307,7 +429,7 @@ struct StartupSettingsView: View {
         )
         .contentShape(Rectangle())
         .onTapGesture {
-            selectedItemId = item.id
+            model.selectedItemId = item.id
         }
     }
 
@@ -359,100 +481,6 @@ struct StartupSettingsView: View {
             }
             .filter { !$0.isEmpty }
             .joined(separator: "; ")
-    }
-
-    private func loadStartup() async {
-        guard !isLoading && !isSwitching else { return }
-        isLoading = true
-        defer { isLoading = false }
-
-        let loaded = await Task.detached(priority: .userInitiated) {
-            StartupInventory.read()
-        }.value
-        report = loaded
-        if let sel = selectedItemId, !loaded.items.contains(where: { $0.id == sel }) {
-            selectedItemId = nil
-        }
-    }
-
-    private func toggleItem(_ item: StartupItem) async {
-        guard let target = item.switchTarget, !isLoading && !isSwitching else { return }
-        let enable = (item.state == .disabled)
-        isSwitching = true
-        defer { isSwitching = false }
-
-        let res = await Task.detached(priority: .userInitiated) {
-            StartupInventory.setEnabled(target, enabled: enable)
-        }.value
-
-        if res == .done, var cur = report {
-            let newState: StartupState = enable ? .enabled : .disabled
-            cur.items = cur.items.map { existing in
-                guard existing.switchTarget == target else { return existing }
-                var copy = existing
-                copy.state = newState
-                return copy
-            }
-            report = cur
-        }
-
-        switch res {
-        case .done where enable:
-            store.setStatus(key: "StartupEnabledFmt", item.name)
-        case .done:
-            let key = enabledOnly ? "StartupDisabledHiddenFmt" : "StartupDisabledFmt"
-            store.setStatus(key: key, item.name)
-        case .notFound:
-            store.setStatus(key: "StartupSwitchNotFoundFmt", item.name)
-        case .needsAdmin:
-            store.setStatus(key: "StartupSwitchNeedsAdminFmt", item.name)
-        case .cancelled, .failed:
-            store.setStatus(key: "StartupSwitchFailedFmt", item.name)
-        }
-    }
-
-    private func deleteOrphanedItem(_ item: StartupItem) async {
-        guard !isLoading && !isSwitching else { return }
-
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = store.t("StartupDeleteConfirmTitle")
-        var body = store.tf("StartupDeleteConfirmFmt", item.name, item.location)
-        if item.source != .userLaunchAgent {
-            body += "\n\n" + store.t("StartupDeleteConfirmAdmin")
-        }
-        alert.informativeText = body
-        alert.addButton(withTitle: store.t("StartupDelete"))
-        alert.addButton(withTitle: store.t("ShotCancel"))
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-
-        isSwitching = true
-        defer { isSwitching = false }
-
-        let res = await Task.detached(priority: .userInitiated) {
-            StartupInventory.removeOrphanedPlist(item)
-        }.value
-
-        if res == .done, var cur = report {
-            cur.items.removeAll { $0.id == item.id }
-            report = cur
-            if selectedItemId == item.id {
-                selectedItemId = nil
-            }
-        }
-
-        switch res {
-        case .done:
-            store.setStatus(key: "StartupDeletedFmt", item.name)
-        case .cancelled:
-            store.setStatus(key: "StartupDeleteCancelledFmt", item.name)
-        case .notFound:
-            store.setStatus(key: "StartupSwitchNotFoundFmt", item.name)
-        case .needsAdmin:
-            store.setStatus(key: "StartupSwitchNeedsAdminFmt", item.name)
-        case .failed:
-            store.setStatus(key: "StartupDeleteFailedFmt", item.name)
-        }
     }
 
     private func revealFile(_ item: StartupItem) {

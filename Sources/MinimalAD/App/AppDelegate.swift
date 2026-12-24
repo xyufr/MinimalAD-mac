@@ -8,7 +8,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var statusBarController: StatusBarController!
     private var screenshotManager: ScreenshotManager!
     private var settingsWindow: NSWindow?
-    private var selectedSettingsTab: Int = 0
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Start as accessory (menu bar app) unless settings window is opened
@@ -67,7 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func openSettingsWindow(tab: Int = 0) {
-        selectedSettingsTab = tab
+        store.selectedSettingsTab = tab
         NSApp.setActivationPolicy(.regular)
 
         if let win = settingsWindow {
@@ -76,14 +75,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return
         }
 
-        let tabBinding = Binding<Int>(
-            get: { [weak self] in self?.selectedSettingsTab ?? 0 },
-            set: { [weak self] in self?.selectedSettingsTab = $0 }
-        )
-
         let rootView = MainSettingsView(
             store: store,
-            selectedTab: tabBinding,
             onPauseHotkey: { [weak self] in
                 self?.screenshotManager.pauseHotkeyForRecording()
             },

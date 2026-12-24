@@ -29,15 +29,53 @@ public enum StartupInventory {
         ]
     }
 
+    private final class LockedBox<T>: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value: T
+
+        init(_ initial: T) {
+            self.value = initial
+        }
+
+        func withLock<R>(_ body: (inout T) -> R) -> R {
+            lock.lock()
+            defer { lock.unlock() }
+            return body(&value)
+        }
+    }
+
+    private struct ParsedPlist: Sendable {
+        let plistPath: String
+        let source: StartupSource
+        let name: String
+        let command: String
+        let plistDisabled: Bool
+        let baseNotes: StartupNotes
+        let resolvedPath: String?
+        let signatureTargetPath: String?
+        let isWritable: Bool
+    }
+
     public static func read(
         directories: [DirectorySpec]? = nil,
         checkLaunchctlOverrides: Bool = true
     ) -> StartupReport {
         let dirs = directories ?? defaultDirectories
-        let overrides = checkLaunchctlOverrides ? readLaunchctlDisabledOverrides() : [:]
-        var items: [StartupItem] = []
+
+        // Run launchctl query concurrently with filesystem plist scanning & signature checks.
+        let overridesBox = LockedBox<[String: Bool]>([:])
+        let launchctlGroup = DispatchGroup()
+        if checkLaunchctlOverrides {
+            launchctlGroup.enter()
+            DispatchQueue.global(qos: .userInitiated).async {
+                let map = readLaunchctlDisabledOverrides()
+                overridesBox.withLock { $0 = map }
+                launchctlGroup.leave()
+            }
+        }
+
+        var parsedEntries: [ParsedPlist] = []
         var errors: [StartupReadError] = []
-        var sigCache: [String: (SignatureState, String?)] = [:]
 
         let fm = FileManager.default
         for spec in dirs {
@@ -62,15 +100,85 @@ public enum StartupInventory {
 
             for name in fileNames.sorted() where name.hasSuffix(".plist") {
                 let fullPath = (spec.path as NSString).appendingPathComponent(name)
-                if let item = parsePlist(
-                    at: fullPath,
-                    source: spec.source,
-                    overrides: overrides,
-                    sigCache: &sigCache
-                ) {
-                    items.append(item)
+                if let entry = parsePlistMetadata(at: fullPath, source: spec.source) {
+                    parsedEntries.append(entry)
                 }
             }
+        }
+
+        // Deduplicate signature targets (by enclosing .app bundle when applicable) and verify in parallel.
+        var uniqueTargets: [String] = []
+        var seenTargets: Set<String> = []
+        for entry in parsedEntries {
+            if let target = entry.signatureTargetPath, seenTargets.insert(target).inserted {
+                uniqueTargets.append(target)
+            }
+        }
+
+        let sigResultsBox = LockedBox<[String: (SignatureState, String?)]>([:])
+        if !uniqueTargets.isEmpty {
+            let targetsSnapshot = uniqueTargets
+            DispatchQueue.concurrentPerform(iterations: targetsSnapshot.count) { idx in
+                let targetPath = targetsSnapshot[idx]
+                let sig = inspectCodeSignature(at: targetPath)
+                sigResultsBox.withLock { $0[targetPath] = sig }
+            }
+        }
+
+        if checkLaunchctlOverrides {
+            launchctlGroup.wait()
+        }
+
+        let overrides = overridesBox.withLock { $0 }
+        let sigResults = sigResultsBox.withLock { $0 }
+
+        var items: [StartupItem] = []
+        items.reserveCapacity(parsedEntries.count)
+
+        for entry in parsedEntries {
+            let state: StartupState
+            if let overriddenDisabled = overrides[entry.name] {
+                state = overriddenDisabled ? .disabled : .enabled
+            } else {
+                state = entry.plistDisabled ? .disabled : .enabled
+            }
+
+            var notes = entry.baseNotes
+            var sigState: SignatureState = .notChecked
+            var publisher: String? = nil
+
+            if let target = entry.signatureTargetPath, let (s, pub) = sigResults[target] {
+                sigState = s
+                publisher = pub
+                switch s {
+                case .unsigned: notes.insert(.notSigned)
+                case .invalid: notes.insert(.invalidSignature)
+                case .error: notes.insert(.signatureUnchecked)
+                case .valid, .notChecked: break
+                }
+            }
+
+            let isApple = entry.name.hasPrefix("com.apple.") && notes.isEmpty
+            let canUserSwitch = entry.source == .userLaunchAgent &&
+                entry.isWritable &&
+                !entry.name.hasPrefix("com.apple.")
+
+            items.append(StartupItem(
+                id: entry.plistPath,
+                name: entry.name,
+                command: entry.command,
+                filePath: entry.resolvedPath,
+                location: entry.plistPath,
+                source: entry.source,
+                state: state,
+                signature: sigState,
+                publisher: publisher,
+                notes: notes,
+                isAppleSystem: isApple,
+                switchTarget: canUserSwitch
+                    ? StartupSwitchTarget(plistPath: entry.plistPath, label: entry.name, source: entry.source)
+                    : nil
+            ))
         }
 
         items.sort { lhs, rhs in
@@ -215,12 +323,10 @@ public enum StartupInventory {
 
     // MARK: - Plist Parsing & Inspection
 
-    private static func parsePlist(
+    private static func parsePlistMetadata(
         at plistPath: String,
-        source: StartupSource,
-        overrides: [String: Bool],
-        sigCache: inout [String: (SignatureState, String?)]
-    ) -> StartupItem? {
+        source: StartupSource
+    ) -> ParsedPlist? {
         guard let data = try? Data(contentsOf: URL(fileURLWithPath: plistPath)),
               let dict = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any] else {
             return nil
@@ -251,19 +357,11 @@ public enum StartupInventory {
             command = ""
         }
 
-        // Determine enabled/disabled state: launchctl override wins over plist Disabled key.
         let plistDisabled = (dict["Disabled"] as? Bool) ?? false
-        let state: StartupState
-        if let overriddenDisabled = overrides[name] {
-            state = overriddenDisabled ? .disabled : .enabled
-        } else {
-            state = plistDisabled ? .disabled : .enabled
-        }
 
         var notes: StartupNotes = []
         var resolvedPath: String? = nil
-        var sigState: SignatureState = .notChecked
-        var publisher: String? = nil
+        var signatureTargetPath: String? = nil
 
         if let raw = executableRaw {
             let expanded = (raw as NSString).expandingTildeInPath
@@ -281,15 +379,7 @@ public enum StartupInventory {
                 notes.insert(.networkFile)
             } else if FileManager.default.fileExists(atPath: expanded) {
                 resolvedPath = expanded
-                let (s, pub) = cachedSignature(for: expanded, cache: &sigCache)
-                sigState = s
-                publisher = pub
-                switch s {
-                case .unsigned: notes.insert(.notSigned)
-                case .invalid: notes.insert(.invalidSignature)
-                case .error: notes.insert(.signatureUnchecked)
-                case .valid, .notChecked: break
-                }
+                signatureTargetPath = enclosingAppBundlePath(for: expanded) ?? expanded
             } else {
                 resolvedPath = expanded
                 notes.insert(.fileMissing)
@@ -298,24 +388,18 @@ public enum StartupInventory {
             notes.insert(.fileUnknown)
         }
 
-        let isApple = name.hasPrefix("com.apple.") && notes.isEmpty
-        let canUserSwitch = source == .userLaunchAgent &&
-            FileManager.default.isWritableFile(atPath: plistPath) &&
-            !name.hasPrefix("com.apple.")
+        let isWritable = source == .userLaunchAgent && FileManager.default.isWritableFile(atPath: plistPath)
 
-        return StartupItem(
-            id: plistPath,
+        return ParsedPlist(
+            plistPath: plistPath,
+            source: source,
             name: name,
             command: command,
-            filePath: resolvedPath,
-            location: plistPath,
-            source: source,
-            state: state,
-            signature: sigState,
-            publisher: publisher,
-            notes: notes,
-            isAppleSystem: isApple,
-            switchTarget: canUserSwitch ? StartupSwitchTarget(plistPath: plistPath, label: name, source: source) : nil
+            plistDisabled: plistDisabled,
+            baseNotes: notes,
+            resolvedPath: resolvedPath,
+            signatureTargetPath: signatureTargetPath,
+            isWritable: isWritable
         )
     }
 
@@ -330,19 +414,6 @@ public enum StartupInventory {
     }
 
     // MARK: - Native Code Signature Verification
-
-    private static func cachedSignature(
-        for path: String,
-        cache: inout [String: (SignatureState, String?)]
-    ) -> (SignatureState, String?) {
-        if let hit = cache[path] {
-            return hit
-        }
-        let targetPath = enclosingAppBundlePath(for: path) ?? path
-        let result = inspectCodeSignature(at: targetPath)
-        cache[path] = result
-        return result
-    }
 
     private static func enclosingAppBundlePath(for path: String) -> String? {
         guard let range = path.range(of: ".app/") else { return nil }

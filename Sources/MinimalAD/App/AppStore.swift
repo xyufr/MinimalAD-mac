@@ -6,6 +6,12 @@ import UserNotifications
 import MinimalADCore
 
 @MainActor
+public final class TelemetryStore: ObservableObject {
+    @Published public var latestSnapshot: PerformanceSnapshot?
+    @Published public var flyoutSnapshot: PerformanceSnapshot?
+}
+
+@MainActor
 public final class AppStore: ObservableObject {
     public enum LocalizedNotice: Equatable, Sendable {
         case none
@@ -15,9 +21,12 @@ public final class AppStore: ObservableObject {
 
     public let configStore: ConfigStore
     public let monitorService: PerformanceMonitorService
+    public let telemetry = TelemetryStore()
+    public let startupModel = StartupViewModel()
+    public let cleanupModel = CleanupViewModel()
 
     @Published public var config: AppConfig
-    @Published public var latestSnapshot: PerformanceSnapshot?
+    @Published public var selectedSettingsTab: Int = 0
     @Published public var hotkeyRegistered: Bool = false
     @Published public var statusMessage: String = ""
     @Published public var statusNotice: LocalizedNotice = .none
@@ -26,6 +35,14 @@ public final class AppStore: ObservableObject {
     @Published public var availableRelease: AppRelease?
     @Published public var updateStatusNotice: LocalizedNotice = .none
     @Published public var flyoutPinned: Bool = false
+
+    public var latestSnapshot: PerformanceSnapshot? {
+        telemetry.latestSnapshot
+    }
+
+    public func syncFlyoutSnapshot() {
+        telemetry.flyoutSnapshot = telemetry.latestSnapshot ?? monitorService.latestSnapshot
+    }
 
     public var onRequestScreenshot: (() -> Void)?
     public var onRequestToggleFlyout: (() -> Void)?
@@ -49,7 +66,10 @@ public final class AppStore: ObservableObject {
         monitorService.onSnapshotUpdated = { [weak self] snap in
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                self.latestSnapshot = snap
+                self.telemetry.latestSnapshot = snap
+                if self.monitorService.detailPanelOpen {
+                    self.telemetry.flyoutSnapshot = snap
+                }
             }
         }
 

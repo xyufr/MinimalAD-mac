@@ -19,11 +19,14 @@ struct HotkeyRecorderView: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: HotkeyRecorderControl, context: Context) {
+        let needsRedraw = nsView.currentHotkey != currentHotkey || nsView.placeholderText != placeholderText
         nsView.currentHotkey = currentHotkey
         nsView.placeholderText = placeholderText
         nsView.onRecordingChanged = onRecordingChanged
         nsView.onHotkeyCaptured = onHotkeyCaptured
-        nsView.needsDisplay = true
+        if needsRedraw {
+            nsView.needsDisplay = true
+        }
     }
 }
 

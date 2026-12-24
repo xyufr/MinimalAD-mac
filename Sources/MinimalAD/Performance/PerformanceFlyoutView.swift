@@ -4,9 +4,16 @@ import MinimalADCore
 
 struct PerformanceFlyoutView: View {
     @ObservedObject var store: AppStore
+    @ObservedObject var telemetry: TelemetryStore
     let onOpenSettings: () -> Void
     let onTakeScreenshot: () -> Void
     let onClose: () -> Void
+
+    private static let timeFormatter: DateFormatter = {
+        let fmt = DateFormatter()
+        fmt.dateFormat = "HH:mm:ss"
+        return fmt
+    }()
 
     @State private var selectedRange: HistoryTimeRange = .seconds60
     @State private var selectedProcTab: ProcTab = .cpu
@@ -19,7 +26,7 @@ struct PerformanceFlyoutView: View {
 
     var body: some View {
         let pal = store.flyoutPalette
-        let snap = store.latestSnapshot
+        let snap = telemetry.flyoutSnapshot
         let cfg = store.config.performance
         let history = store.monitorService.history.history(for: selectedRange)
 
@@ -422,9 +429,7 @@ struct PerformanceFlyoutView: View {
 
     private func headerSubtitle(snap: PerformanceSnapshot?, cfg: PerformanceMonitorConfig) -> String {
         guard let snap else { return "-- • \(cfg.refreshIntervalMs)ms" }
-        let fmt = DateFormatter()
-        fmt.dateFormat = "HH:mm:ss"
-        return "\(fmt.string(from: snap.capturedUtc)) • \(cfg.refreshIntervalMs)ms"
+        return "\(Self.timeFormatter.string(from: snap.capturedUtc)) • \(cfg.refreshIntervalMs)ms"
     }
 
     private func cpuHeaderDetail(snap: PerformanceSnapshot?) -> String {
@@ -460,14 +465,12 @@ struct PerformanceFlyoutView: View {
 
     private func spikeSummaryText(cfg: PerformanceMonitorConfig) -> String {
         if let latest = store.spikeIncidents.first {
-            let fmt = DateFormatter()
-            fmt.dateFormat = "HH:mm:ss"
             let dev = latest.correlatedDevProcesses.isEmpty
                 ? store.t("PerfNoDevCorr")
                 : latest.correlatedDevProcesses.prefix(3).joined(separator: ", ")
             return store.tf(
                 "PerfLastSpikeFmt",
-                fmt.string(from: latest.startedUtc),
+                Self.timeFormatter.string(from: latest.startedUtc),
                 latest.durationSeconds,
                 latest.peakCpuPercent,
                 dev

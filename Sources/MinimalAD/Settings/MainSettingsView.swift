@@ -4,14 +4,36 @@ import MinimalADCore
 
 struct MainSettingsView: View {
     @ObservedObject var store: AppStore
-    @Binding var selectedTab: Int
     let onPauseHotkey: () -> Void
     let onResumeHotkey: () -> Void
 
+    private static let cachedLogoImage: NSImage? = {
+        if let logoURL = Bundle.main.url(forResource: "AppLogo", withExtension: "png"),
+           let nsImg = NSImage(contentsOf: logoURL) {
+            return nsImg
+        }
+        return nil
+    }()
+
+    private static let timeFormatter: DateFormatter = {
+        let fmt = DateFormatter()
+        fmt.dateFormat = "HH:mm:ss"
+        return fmt
+    }()
+
+    @State private var visitedTabs: Set<Int> = []
     @State private var hotkeyFeedback: String = ""
     @State private var hotkeyFeedbackIsError: Bool = false
     @State private var hasScreenPermission: Bool = ScreenCaptureService.hasPermission()
     @State private var hasAccessibilityPermission: Bool = ScrollCaptureController.hasAccessibilityPermission()
+
+    private var selectedTab: Int {
+        store.selectedSettingsTab
+    }
+
+    private func isTabMounted(_ index: Int) -> Bool {
+        selectedTab == index || visitedTabs.contains(index)
+    }
 
     var body: some View {
         let pal = store.palette
@@ -34,28 +56,61 @@ struct MainSettingsView: View {
 
             Divider().overlay(pal.borderSubtle)
 
-            // Content
-            Group {
-                if selectedTab == 2 {
-                    StartupSettingsView(store: store)
-                        .padding(16)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                } else {
+            // Content (lazily mounted on first visit and kept alive for instant tab switching)
+            ZStack(alignment: .topLeading) {
+                if isTabMounted(0) {
                     ScrollView(.vertical, showsIndicators: true) {
                         VStack(spacing: 12) {
-                            switch selectedTab {
-                            case 0:
-                                performanceSettingsTab(pal: pal)
-                            case 1:
-                                screenshotSettingsTab(pal: pal)
-                            default:
-                                CleanupSettingsView(store: store)
-                            }
+                            performanceSettingsTab(pal: pal)
                         }
                         .padding(16)
                     }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .opacity(selectedTab == 0 ? 1 : 0)
+                    .allowsHitTesting(selectedTab == 0)
+                    .accessibilityHidden(selectedTab != 0)
+                    .zIndex(selectedTab == 0 ? 1 : 0)
+                }
+
+                if isTabMounted(1) {
+                    ScrollView(.vertical, showsIndicators: true) {
+                        VStack(spacing: 12) {
+                            screenshotSettingsTab(pal: pal)
+                        }
+                        .padding(16)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .opacity(selectedTab == 1 ? 1 : 0)
+                    .allowsHitTesting(selectedTab == 1)
+                    .accessibilityHidden(selectedTab != 1)
+                    .zIndex(selectedTab == 1 ? 1 : 0)
+                }
+
+                if isTabMounted(2) {
+                    StartupSettingsView(store: store, model: store.startupModel)
+                        .padding(16)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        .opacity(selectedTab == 2 ? 1 : 0)
+                        .allowsHitTesting(selectedTab == 2)
+                        .accessibilityHidden(selectedTab != 2)
+                        .zIndex(selectedTab == 2 ? 1 : 0)
+                }
+
+                if isTabMounted(3) {
+                    ScrollView(.vertical, showsIndicators: true) {
+                        VStack(spacing: 12) {
+                            CleanupSettingsView(store: store, model: store.cleanupModel)
+                        }
+                        .padding(16)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .opacity(selectedTab == 3 ? 1 : 0)
+                    .allowsHitTesting(selectedTab == 3)
+                    .accessibilityHidden(selectedTab != 3)
+                    .zIndex(selectedTab == 3 ? 1 : 0)
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(pal.bgPrimary)
 
             Divider().overlay(pal.borderSubtle)
@@ -99,11 +154,7 @@ struct MainSettingsView: View {
                     .foregroundStyle(pal.textSecondary)
                     .lineLimit(1)
                 Spacer()
-                if let snap = store.latestSnapshot {
-                    Text(String(format: "CPU %.0f%% • RAM %.0f%% • MinimalAD %.1f MB", snap.cpuPercent, snap.ramPercent, snap.appMemoryMb))
-                        .font(.system(size: 11).monospacedDigit())
-                        .foregroundStyle(pal.textMuted)
-                }
+                FooterTelemetryView(telemetry: store.telemetry, textColor: pal.textMuted)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
@@ -113,8 +164,19 @@ struct MainSettingsView: View {
         .background(pal.bgPrimary)
         .preferredColorScheme(pal.isDark ? .dark : .light)
         .onAppear {
+            visitedTabs.insert(store.selectedSettingsTab)
             hasScreenPermission = ScreenCaptureService.hasPermission()
             hasAccessibilityPermission = ScrollCaptureController.hasAccessibilityPermission()
+        }
+        .onChange(of: store.selectedSettingsTab) { oldTab, newTab in
+            visitedTabs.insert(newTab)
+            if oldTab == 1 && newTab != 1 {
+                NSApp.keyWindow?.makeFirstResponder(nil)
+            }
+            if newTab == 1 {
+                hasScreenPermission = ScreenCaptureService.hasPermission()
+                hasAccessibilityPermission = ScrollCaptureController.hasAccessibilityPermission()
+            }
         }
         .onChange(of: store.config.language) { _, _ in
             hotkeyFeedback = ""
@@ -233,7 +295,9 @@ struct MainSettingsView: View {
     private func tabButton(index: Int, title: String, icon: String, pal: ThemePalette) -> some View {
         let active = selectedTab == index
         return Button {
-            selectedTab = index
+            if store.selectedSettingsTab != index {
+                store.selectedSettingsTab = index
+            }
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: icon)
@@ -244,6 +308,7 @@ struct MainSettingsView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
             .background(RoundedRectangle(cornerRadius: 7).fill(active ? pal.selectedBg : Color.clear))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
@@ -870,8 +935,7 @@ struct MainSettingsView: View {
 
     @ViewBuilder
     private func appLogoBadge(pal: ThemePalette) -> some View {
-        if let logoURL = Bundle.main.url(forResource: "AppLogo", withExtension: "png"),
-           let nsImg = NSImage(contentsOf: logoURL) {
+        if let nsImg = Self.cachedLogoImage {
             Image(nsImage: nsImg)
                 .resizable()
                 .interpolation(.high)
@@ -958,8 +1022,19 @@ struct MainSettingsView: View {
     }
 
     private func formatTime(_ date: Date) -> String {
-        let fmt = DateFormatter()
-        fmt.dateFormat = "HH:mm:ss"
-        return fmt.string(from: date)
+        Self.timeFormatter.string(from: date)
+    }
+}
+
+private struct FooterTelemetryView: View {
+    @ObservedObject var telemetry: TelemetryStore
+    let textColor: Color
+
+    var body: some View {
+        if let snap = telemetry.latestSnapshot {
+            Text(String(format: "CPU %.0f%% • RAM %.0f%% • MinimalAD %.1f MB", snap.cpuPercent, snap.ramPercent, snap.appMemoryMb))
+                .font(.system(size: 11).monospacedDigit())
+                .foregroundStyle(textColor)
+        }
     }
 }
