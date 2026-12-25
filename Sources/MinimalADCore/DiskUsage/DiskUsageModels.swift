@@ -106,7 +106,99 @@ public struct DiskScanIssue: Identifiable, Equatable, Sendable {
     }
 }
 
-/// Compact arena node representing one file or directory in the scanned tree.
+/// Trivial 48-byte arena node stored contiguously inside `DiskScanTree` with zero per-node heap allocations.
+/// Names live in a shared UTF-8 byte buffer (`namePool`), and directory children form an intrusive singly-linked list
+/// via `firstChild` / `nextSibling`.
+public struct CompactDiskNode: Sendable {
+    public static let noNode: Int32 = -1
+    public static let maxNameLength: Int = 0x3FFF
+    private static let lengthMask: UInt16 = 0x3FFF
+    private static let directoryBit: UInt16 = 0x4000
+    private static let deletedBit: UInt16 = 0x8000
+
+    public var size: Int64
+    public var allocated: Int64
+    public var parentIndex: Int32
+    public var firstChild: Int32
+    public var nextSibling: Int32
+    public var nameOffset: UInt32
+    public var fileCount: UInt32
+    public var folderCount: UInt32
+    public var modifiedAtSec: UInt32
+    public var nameLengthAndFlags: UInt16
+    public var extId: UInt16
+
+    @inline(__always)
+    public init(
+        parentIndex: Int32,
+        nameOffset: UInt32,
+        nameLength: UInt16,
+        isDirectory: Bool,
+        size: Int64,
+        allocated: Int64,
+        fileCount: UInt32,
+        folderCount: UInt32,
+        extId: UInt16,
+        modifiedAt: TimeInterval = 0,
+        firstChild: Int32 = CompactDiskNode.noNode,
+        nextSibling: Int32 = CompactDiskNode.noNode,
+        isDeleted: Bool = false
+    ) {
+        self.size = size
+        self.allocated = allocated
+        self.parentIndex = parentIndex
+        self.firstChild = firstChild
+        self.nextSibling = nextSibling
+        self.nameOffset = nameOffset
+        self.fileCount = fileCount
+        self.folderCount = folderCount
+        if modifiedAt > 0 && modifiedAt.isFinite {
+            self.modifiedAtSec = UInt32(clamping: Int64(modifiedAt))
+        } else {
+            self.modifiedAtSec = 0
+        }
+        var packed = nameLength & Self.lengthMask
+        if isDirectory { packed |= Self.directoryBit }
+        if isDeleted { packed |= Self.deletedBit }
+        self.nameLengthAndFlags = packed
+        self.extId = extId
+    }
+
+    @inline(__always)
+    public var nameLength: Int {
+        Int(nameLengthAndFlags & Self.lengthMask)
+    }
+
+    @inline(__always)
+    public var isDirectory: Bool {
+        (nameLengthAndFlags & Self.directoryBit) != 0
+    }
+
+    @inline(__always)
+    public var isDeleted: Bool {
+        get { (nameLengthAndFlags & Self.deletedBit) != 0 }
+        set {
+            if newValue {
+                nameLengthAndFlags |= Self.deletedBit
+            } else {
+                nameLengthAndFlags &= ~Self.deletedBit
+            }
+        }
+    }
+
+    @inline(__always)
+    public var itemCount: Int64 {
+        Int64(fileCount) + Int64(folderCount)
+    }
+
+    @inline(__always)
+    public var modifiedAt: TimeInterval {
+        TimeInterval(modifiedAtSec)
+    }
+}
+
+/// On-demand value snapshot of a single file or directory node in `DiskScanTree`.
+/// Constructed lazily only for nodes inspected by UI or callers (never stored for all nodes).
 public struct DiskNodeRecord: Equatable, Sendable {
     public let id: Int
     public let parentIndex: Int
@@ -261,11 +353,13 @@ public struct DiskScanProgress: Equatable, Sendable {
     }
 }
 
-/// Complete in-memory arena of a scanned directory tree with fast querying and incremental deletion updates.
+/// Compact in-memory arena of a scanned directory tree backed by 48-byte trivial structs
+/// and a single contiguous UTF-8 name pool, with zero per-node heap allocations.
 public final class DiskScanTree: @unchecked Sendable {
     public let rootPath: String
     public let rootIndex: Int = 0
-    public private(set) var nodes: [DiskNodeRecord]
+    internal private(set) var compactNodes: [CompactDiskNode]
+    internal private(set) var namePool: [UInt8]
     /// Index 0 is reserved for directories (`""`), index 1 is reserved for files without extension (`""`).
     public private(set) var extensions: [String]
     public private(set) var issues: [DiskScanIssue]
@@ -277,7 +371,8 @@ public final class DiskScanTree: @unchecked Sendable {
 
     public init(
         rootPath: String,
-        nodes: [DiskNodeRecord],
+        compactNodes: [CompactDiskNode],
+        namePool: [UInt8],
         extensions: [String],
         issues: [DiskScanIssue],
         totalIssueCount: Int,
@@ -285,7 +380,8 @@ public final class DiskScanTree: @unchecked Sendable {
         scanDurationSeconds: Double
     ) {
         self.rootPath = rootPath
-        self.nodes = nodes
+        self.compactNodes = compactNodes
+        self.namePool = namePool
         self.extensions = extensions
         self.issues = issues
         self.totalIssueCount = totalIssueCount
@@ -293,14 +389,204 @@ public final class DiskScanTree: @unchecked Sendable {
         self.scanDurationSeconds = scanDurationSeconds
     }
 
+    /// Convenience initializer converting `DiskNodeRecord` snapshots into the compact arena layout.
+    public convenience init(
+        rootPath: String,
+        nodes: [DiskNodeRecord],
+        extensions: [String],
+        issues: [DiskScanIssue],
+        totalIssueCount: Int,
+        wasCancelled: Bool,
+        scanDurationSeconds: Double
+    ) {
+        var pool: [UInt8] = []
+        pool.reserveCapacity(nodes.count * 16)
+        var compact: [CompactDiskNode] = []
+        compact.reserveCapacity(nodes.count)
+
+        for n in nodes {
+            let (offset, len) = Self.appendName(n.name, to: &pool)
+            compact.append(CompactDiskNode(
+                parentIndex: Int32(clamping: n.parentIndex),
+                nameOffset: offset,
+                nameLength: len,
+                isDirectory: n.isDirectory,
+                size: n.size,
+                allocated: n.allocated,
+                fileCount: UInt32(clamping: max(0, n.fileCount)),
+                folderCount: UInt32(clamping: max(0, n.folderCount)),
+                extId: n.extId,
+                modifiedAt: n.modifiedAt,
+                firstChild: CompactDiskNode.noNode,
+                nextSibling: CompactDiskNode.noNode,
+                isDeleted: n.isDeleted
+            ))
+        }
+
+        // Wire up intrusive child linked lists from each record's `children` array.
+        for (idx, n) in nodes.enumerated() where !n.children.isEmpty {
+            var first: Int32 = CompactDiskNode.noNode
+            var prev: Int32 = CompactDiskNode.noNode
+            for child in n.children where child >= 0 && child < compact.count {
+                let c32 = Int32(child)
+                if first < 0 {
+                    first = c32
+                } else {
+                    compact[Int(prev)].nextSibling = c32
+                }
+                prev = c32
+            }
+            compact[idx].firstChild = first
+        }
+
+        self.init(
+            rootPath: rootPath,
+            compactNodes: compact,
+            namePool: pool,
+            extensions: extensions,
+            issues: issues,
+            totalIssueCount: totalIssueCount,
+            wasCancelled: wasCancelled,
+            scanDurationSeconds: scanDurationSeconds
+        )
+    }
+
+    public var nodeCount: Int {
+        compactNodes.count
+    }
+
+    /// Approximate heap bytes retained by the core arena buffers (`compactNodes` + `namePool`).
+    public var estimatedArenaBytes: Int {
+        compactNodes.capacity * MemoryLayout<CompactDiskNode>.stride + namePool.capacity
+    }
+
     public var rootNode: DiskNodeRecord {
-        nodes[rootIndex]
+        materializeNode(at: rootIndex, includeChildren: true)
     }
 
     public func node(at index: Int) -> DiskNodeRecord? {
-        guard index >= 0 && index < nodes.count else { return nil }
-        let rec = nodes[index]
-        return rec.isDeleted ? nil : rec
+        guard index >= 0 && index < compactNodes.count else { return nil }
+        guard !compactNodes[index].isDeleted else { return nil }
+        return materializeNode(at: index, includeChildren: true)
+    }
+
+    /// Lightweight node lookup without allocating a `children` array.
+    public func nodeSummary(at index: Int) -> DiskNodeRecord? {
+        guard index >= 0 && index < compactNodes.count else { return nil }
+        guard !compactNodes[index].isDeleted else { return nil }
+        return materializeNode(at: index, includeChildren: false)
+    }
+
+    public func parentIndex(of index: Int) -> Int {
+        guard index >= 0 && index < compactNodes.count else { return -1 }
+        return Int(compactNodes[index].parentIndex)
+    }
+
+    public func isDeleted(at index: Int) -> Bool {
+        guard index >= 0 && index < compactNodes.count else { return true }
+        return compactNodes[index].isDeleted
+    }
+
+    public func isDirectory(at index: Int) -> Bool {
+        guard index >= 0 && index < compactNodes.count else { return false }
+        return compactNodes[index].isDirectory
+    }
+
+    public func hasActiveChildren(of index: Int) -> Bool {
+        guard index >= 0 && index < compactNodes.count else { return false }
+        let n = compactNodes[index]
+        guard n.isDirectory && !n.isDeleted else { return false }
+        var cur = n.firstChild
+        while cur >= 0 {
+            let idx = Int(cur)
+            if !compactNodes[idx].isDeleted {
+                return true
+            }
+            cur = compactNodes[idx].nextSibling
+        }
+        return false
+    }
+
+    public func children(of index: Int) -> [Int] {
+        guard index >= 0 && index < compactNodes.count else { return [] }
+        let n = compactNodes[index]
+        guard n.isDirectory && !n.isDeleted else { return [] }
+        var result: [Int] = []
+        var cur = n.firstChild
+        while cur >= 0 {
+            let idx = Int(cur)
+            if !compactNodes[idx].isDeleted {
+                result.append(idx)
+            }
+            cur = compactNodes[idx].nextSibling
+        }
+        return result
+    }
+
+    /// Returns `true` if `index` is a strict descendant of `ancestorIndex`.
+    public func isDescendant(_ index: Int, of ancestorIndex: Int) -> Bool {
+        guard index >= 0 && index < compactNodes.count,
+              ancestorIndex >= 0 && ancestorIndex < compactNodes.count,
+              index != ancestorIndex else {
+            return false
+        }
+        var cur = Int(compactNodes[index].parentIndex)
+        while cur >= 0 && cur < compactNodes.count {
+            if cur == ancestorIndex { return true }
+            cur = Int(compactNodes[cur].parentIndex)
+        }
+        return false
+    }
+
+    public func nodeName(at index: Int) -> String {
+        guard index >= 0 && index < compactNodes.count else { return "" }
+        return decodeName(of: compactNodes[index])
+    }
+
+    /// Case-insensitive substring match against a node's name without allocating a `String` for ASCII queries.
+    public func nameContainsLowercased(at index: Int, lowercasedQuery: String) -> Bool {
+        guard index >= 0 && index < compactNodes.count else { return false }
+        guard !lowercasedQuery.isEmpty else { return true }
+        let n = compactNodes[index]
+        let offset = Int(n.nameOffset)
+        let len = n.nameLength
+        guard len > 0, offset >= 0, offset + len <= namePool.count else { return false }
+
+        // Fast zero-allocation path for pure ASCII queries
+        var queryIsAscii = true
+        for b in lowercasedQuery.utf8 where b >= 0x80 {
+            queryIsAscii = false
+            break
+        }
+        if queryIsAscii {
+            let qBytes = Array(lowercasedQuery.utf8)
+            let qLen = qBytes.count
+            guard qLen <= len else { return false }
+            let end = offset + len - qLen
+            return namePool.withUnsafeBufferPointer { buf in
+                let first = qBytes[0]
+                var i = offset
+                while i <= end {
+                    let b0 = Self.asciiLower(buf[i])
+                    if b0 == first {
+                        var matched = true
+                        var j = 1
+                        while j < qLen {
+                            if Self.asciiLower(buf[i + j]) != qBytes[j] {
+                                matched = false
+                                break
+                            }
+                            j += 1
+                        }
+                        if matched { return true }
+                    }
+                    i += 1
+                }
+                return false
+            }
+        }
+
+        return decodeName(of: n).lowercased().contains(lowercasedQuery)
     }
 
     public func extensionKey(for extId: UInt16) -> String {
@@ -311,14 +597,14 @@ public final class DiskScanTree: @unchecked Sendable {
 
     /// Reconstructs the absolute filesystem path for any node by walking parent indices.
     public func fullPath(of index: Int) -> String {
-        guard index >= 0 && index < nodes.count else { return rootPath }
+        guard index >= 0 && index < compactNodes.count else { return rootPath }
         if index == rootIndex { return rootPath }
 
         var parts: [String] = []
         var cur = index
-        while cur != rootIndex && cur >= 0 && cur < nodes.count {
-            parts.append(nodes[cur].name)
-            cur = nodes[cur].parentIndex
+        while cur != rootIndex && cur >= 0 && cur < compactNodes.count {
+            parts.append(decodeName(of: compactNodes[cur]))
+            cur = Int(compactNodes[cur].parentIndex)
         }
         parts.reverse()
 
@@ -331,14 +617,14 @@ public final class DiskScanTree: @unchecked Sendable {
 
     /// Relative path from a given ancestor directory index.
     public func relativePath(of index: Int, from ancestorIndex: Int) -> String {
-        guard index >= 0 && index < nodes.count else { return "" }
-        if index == ancestorIndex { return nodes[index].name }
+        guard index >= 0 && index < compactNodes.count else { return "" }
+        if index == ancestorIndex { return decodeName(of: compactNodes[index]) }
 
         var parts: [String] = []
         var cur = index
-        while cur != ancestorIndex && cur != rootIndex && cur >= 0 && cur < nodes.count {
-            parts.append(nodes[cur].name)
-            cur = nodes[cur].parentIndex
+        while cur != ancestorIndex && cur != rootIndex && cur >= 0 && cur < compactNodes.count {
+            parts.append(decodeName(of: compactNodes[cur]))
+            cur = Int(compactNodes[cur].parentIndex)
         }
         parts.reverse()
         return parts.joined(separator: "/")
@@ -346,12 +632,13 @@ public final class DiskScanTree: @unchecked Sendable {
 
     /// Fraction (0...100) of parent's allocated (or logical) space used by this node.
     public func parentPercent(of index: Int, byAllocated: Bool = true) -> Double {
-        guard index >= 0 && index < nodes.count else { return 0 }
-        let node = nodes[index]
-        if node.parentIndex < 0 || node.parentIndex >= nodes.count {
+        guard index >= 0 && index < compactNodes.count else { return 0 }
+        let node = compactNodes[index]
+        let pIdx = Int(node.parentIndex)
+        if pIdx < 0 || pIdx >= compactNodes.count {
             return 100.0
         }
-        let parent = nodes[node.parentIndex]
+        let parent = compactNodes[pIdx]
         let denom = byAllocated ? (parent.allocated > 0 ? parent.allocated : parent.size) : parent.size
         let numer = byAllocated ? (parent.allocated > 0 ? node.allocated : node.size) : node.size
         guard denom > 0 else { return 0 }
@@ -364,18 +651,40 @@ public final class DiskScanTree: @unchecked Sendable {
         by column: DiskSortColumn,
         ascending: Bool
     ) -> [Int] {
-        guard index >= 0 && index < nodes.count else { return [] }
-        let parent = nodes[index]
-        let active = parent.children.filter { $0 >= 0 && $0 < nodes.count && !nodes[$0].isDeleted }
+        guard index >= 0 && index < compactNodes.count else { return [] }
+        let parent = compactNodes[index]
+        guard parent.isDirectory && !parent.isDeleted else { return [] }
+
+        var active: [Int] = []
+        var cur = parent.firstChild
+        while cur >= 0 {
+            let idx = Int(cur)
+            if !compactNodes[idx].isDeleted {
+                active.append(idx)
+            }
+            cur = compactNodes[idx].nextSibling
+        }
+        guard active.count > 1 else { return active }
+
         let useAllocatedForPct = parent.allocated > 0
 
+        if column == .name {
+            // Decode names once per child when sorting by name
+            var pairs = active.map { (idx: $0, name: decodeName(of: compactNodes[$0])) }
+            pairs.sort { a, b in
+                let ordered = a.name.localizedCaseInsensitiveCompare(b.name)
+                return ascending ? (ordered == .orderedAscending) : (ordered == .orderedDescending)
+            }
+            return pairs.map(\.idx)
+        }
+
         return active.sorted { a, b in
-            let na = nodes[a]
-            let nb = nodes[b]
+            let na = compactNodes[a]
+            let nb = compactNodes[b]
             let ordered: ComparisonResult
             switch column {
             case .name:
-                ordered = na.name.localizedCaseInsensitiveCompare(nb.name)
+                ordered = decodeName(of: na).localizedCaseInsensitiveCompare(decodeName(of: nb))
             case .parentPercent:
                 let va = useAllocatedForPct ? na.allocated : na.size
                 let vb = useAllocatedForPct ? nb.allocated : nb.size
@@ -385,14 +694,16 @@ public final class DiskScanTree: @unchecked Sendable {
             case .allocated:
                 ordered = na.allocated == nb.allocated ? .orderedSame : (na.allocated < nb.allocated ? .orderedAscending : .orderedDescending)
             case .items:
-                ordered = na.itemCount == nb.itemCount ? .orderedSame : (na.itemCount < nb.itemCount ? .orderedAscending : .orderedDescending)
+                let ia = na.itemCount
+                let ib = nb.itemCount
+                ordered = ia == ib ? .orderedSame : (ia < ib ? .orderedAscending : .orderedDescending)
             case .files:
                 ordered = na.fileCount == nb.fileCount ? .orderedSame : (na.fileCount < nb.fileCount ? .orderedAscending : .orderedDescending)
             case .folders:
                 ordered = na.folderCount == nb.folderCount ? .orderedSame : (na.folderCount < nb.folderCount ? .orderedAscending : .orderedDescending)
             }
             if ordered == .orderedSame {
-                return na.name.localizedCaseInsensitiveCompare(nb.name) == .orderedAscending
+                return decodeName(of: na).localizedCaseInsensitiveCompare(decodeName(of: nb)) == .orderedAscending
             }
             return ascending ? (ordered == .orderedAscending) : (ordered == .orderedDescending)
         }
@@ -406,30 +717,32 @@ public final class DiskScanTree: @unchecked Sendable {
         noExtensionDisplay: String = "(no extension)",
         noExtensionType: String = "No extension"
     ) -> [DiskFileTypeStat] {
-        guard scopeIndex >= 0 && scopeIndex < nodes.count else { return [] }
+        guard scopeIndex >= 0 && scopeIndex < compactNodes.count else { return [] }
         let effectiveRoot: Int
-        if nodes[scopeIndex].isDirectory {
+        if compactNodes[scopeIndex].isDirectory {
             effectiveRoot = scopeIndex
-        } else if nodes[scopeIndex].parentIndex >= 0 {
-            effectiveRoot = nodes[scopeIndex].parentIndex
+        } else if compactNodes[scopeIndex].parentIndex >= 0 {
+            effectiveRoot = Int(compactNodes[scopeIndex].parentIndex)
         } else {
             effectiveRoot = rootIndex
         }
-        guard !nodes[effectiveRoot].isDeleted else { return [] }
+        guard !compactNodes[effectiveRoot].isDeleted else { return [] }
 
         let extCount = extensions.count
         var sizes = [Int64](repeating: 0, count: extCount)
         var allocs = [Int64](repeating: 0, count: extCount)
         var counts = [Int64](repeating: 0, count: extCount)
 
-        var stack: [Int] = [effectiveRoot]
+        var stack: [Int32] = [Int32(effectiveRoot)]
         stack.reserveCapacity(128)
-        while let cur = stack.popLast() {
-            let n = nodes[cur]
+        while let cur32 = stack.popLast() {
+            let n = compactNodes[Int(cur32)]
             if n.isDeleted { continue }
             if n.isDirectory {
-                for child in n.children {
+                var child = n.firstChild
+                while child >= 0 {
                     stack.append(child)
+                    child = compactNodes[Int(child)].nextSibling
                 }
             } else {
                 let eid = Int(n.extId)
@@ -441,7 +754,7 @@ public final class DiskScanTree: @unchecked Sendable {
             }
         }
 
-        let scopeNode = nodes[effectiveRoot]
+        let scopeNode = compactNodes[effectiveRoot]
         let totalRef = byAllocated
             ? (scopeNode.allocated > 0 ? scopeNode.allocated : scopeNode.size)
             : (scopeNode.size > 0 ? scopeNode.size : scopeNode.allocated)
@@ -491,16 +804,16 @@ public final class DiskScanTree: @unchecked Sendable {
         byAllocated: Bool = true,
         limit: Int = 250
     ) -> [DiskLargeFileEntry] {
-        guard scopeIndex >= 0 && scopeIndex < nodes.count else { return [] }
+        guard scopeIndex >= 0 && scopeIndex < compactNodes.count else { return [] }
         let effectiveRoot: Int
-        if nodes[scopeIndex].isDirectory {
+        if compactNodes[scopeIndex].isDirectory {
             effectiveRoot = scopeIndex
-        } else if nodes[scopeIndex].parentIndex >= 0 {
-            effectiveRoot = nodes[scopeIndex].parentIndex
+        } else if compactNodes[scopeIndex].parentIndex >= 0 {
+            effectiveRoot = Int(compactNodes[scopeIndex].parentIndex)
         } else {
             effectiveRoot = rootIndex
         }
-        guard !nodes[effectiveRoot].isDeleted else { return [] }
+        guard !compactNodes[effectiveRoot].isDeleted else { return [] }
 
         let targetExtId: UInt16?
         if let extFilter {
@@ -524,7 +837,7 @@ public final class DiskScanTree: @unchecked Sendable {
         var minKeptMetric: Int64 = -1
 
         func metricOf(_ idx: Int) -> Int64 {
-            let n = nodes[idx]
+            let n = compactNodes[idx]
             return byAllocated ? (n.allocated > 0 ? n.allocated : n.size) : n.size
         }
 
@@ -533,7 +846,7 @@ public final class DiskScanTree: @unchecked Sendable {
                 let ma = metricOf(a)
                 let mb = metricOf(b)
                 if ma != mb { return ma > mb }
-                return nodes[a].size > nodes[b].size
+                return compactNodes[a].size > compactNodes[b].size
             }
             if candidates.count > limit {
                 candidates.removeSubrange(limit...)
@@ -541,10 +854,11 @@ public final class DiskScanTree: @unchecked Sendable {
             }
         }
 
-        var stack: [Int] = [effectiveRoot]
+        var stack: [Int32] = [Int32(effectiveRoot)]
         stack.reserveCapacity(128)
-        while let cur = stack.popLast() {
-            let n = nodes[cur]
+        while let cur32 = stack.popLast() {
+            let cur = Int(cur32)
+            let n = compactNodes[cur]
             if n.isDeleted { continue }
             if n.isDirectory {
                 // Fast branch-and-bound pruning: if the entire folder is smaller than our N-th largest file, skip it!
@@ -554,8 +868,10 @@ public final class DiskScanTree: @unchecked Sendable {
                         continue
                     }
                 }
-                for child in n.children {
+                var child = n.firstChild
+                while child >= 0 {
                     stack.append(child)
+                    child = compactNodes[Int(child)].nextSibling
                 }
             } else {
                 if let targetExtId, n.extId != targetExtId {
@@ -565,7 +881,7 @@ public final class DiskScanTree: @unchecked Sendable {
                 if minKeptMetric > 0 && m < minKeptMetric {
                     continue
                 }
-                if hasQuery && !n.name.lowercased().contains(trimmedQuery) {
+                if hasQuery && !nameContainsLowercased(at: cur, lowercasedQuery: trimmedQuery) {
                     continue
                 }
                 candidates.append(cur)
@@ -577,13 +893,13 @@ public final class DiskScanTree: @unchecked Sendable {
 
         pruneCandidates()
 
-        let scopeNode = nodes[effectiveRoot]
+        let scopeNode = compactNodes[effectiveRoot]
         let denom = byAllocated
             ? (scopeNode.allocated > 0 ? scopeNode.allocated : scopeNode.size)
             : (scopeNode.size > 0 ? scopeNode.size : scopeNode.allocated)
 
         return candidates.map { idx in
-            let n = nodes[idx]
+            let n = compactNodes[idx]
             let extKey = extensionKey(for: n.extId)
             let m = metricOf(idx)
             let share = denom > 0 ? min(100.0, (Double(m) / Double(denom)) * 100.0) : 0.0
@@ -591,7 +907,7 @@ public final class DiskScanTree: @unchecked Sendable {
             let rel = relativePath(of: idx, from: effectiveRoot)
             return DiskLargeFileEntry(
                 id: idx,
-                name: n.name,
+                name: decodeName(of: n),
                 path: full,
                 relativePath: rel,
                 extKey: extKey,
@@ -606,61 +922,96 @@ public final class DiskScanTree: @unchecked Sendable {
 
     /// Marks `nodeIndex` and its entire subtree deleted and updates ancestor totals immediately in O(depth).
     public func markDeleted(nodeIndex: Int) {
-        guard nodeIndex > rootIndex && nodeIndex < nodes.count else { return }
-        guard !nodes[nodeIndex].isDeleted else { return }
+        guard nodeIndex > rootIndex && nodeIndex < compactNodes.count else { return }
+        guard !compactNodes[nodeIndex].isDeleted else { return }
 
-        let target = nodes[nodeIndex]
+        let target = compactNodes[nodeIndex]
         let deltaSize = target.size
         let deltaAllocated = target.allocated
-        let deltaItems = target.itemCount
         let deltaFiles = target.fileCount
         let deltaFolders = target.folderCount
+        let parentIdx = Int(target.parentIndex)
 
-        // Mark entire subtree deleted
-        var stack: [Int] = [nodeIndex]
-        while let cur = stack.popLast() {
-            if nodes[cur].isDeleted { continue }
-            nodes[cur].isDeleted = true
-            for child in nodes[cur].children {
-                stack.append(child)
+        // Detach from parent's intrusive child linked list first
+        if parentIdx >= 0 && parentIdx < compactNodes.count {
+            var cur = compactNodes[parentIdx].firstChild
+            var prev: Int32 = CompactDiskNode.noNode
+            let target32 = Int32(nodeIndex)
+            while cur >= 0 {
+                let next = compactNodes[Int(cur)].nextSibling
+                if cur == target32 {
+                    if prev < 0 {
+                        compactNodes[parentIdx].firstChild = next
+                    } else {
+                        compactNodes[Int(prev)].nextSibling = next
+                    }
+                    break
+                }
+                prev = cur
+                cur = next
             }
         }
 
-        // Remove from parent's children list
-        let parentIdx = target.parentIndex
-        if parentIdx >= 0 && parentIdx < nodes.count {
-            nodes[parentIdx].children.removeAll { $0 == nodeIndex }
+        // Mark entire subtree deleted and detach links
+        var stack: [Int32] = [Int32(nodeIndex)]
+        while let cur32 = stack.popLast() {
+            let cur = Int(cur32)
+            if compactNodes[cur].isDeleted { continue }
+            var child = compactNodes[cur].firstChild
+            while child >= 0 {
+                let next = compactNodes[Int(child)].nextSibling
+                stack.append(child)
+                child = next
+            }
+            compactNodes[cur].isDeleted = true
+            compactNodes[cur].firstChild = CompactDiskNode.noNode
+            compactNodes[cur].nextSibling = CompactDiskNode.noNode
         }
 
         // Subtract deltas up the ancestor chain
         var ancestor = parentIdx
-        while ancestor >= 0 && ancestor < nodes.count {
-            nodes[ancestor].size = max(0, nodes[ancestor].size - deltaSize)
-            nodes[ancestor].allocated = max(0, nodes[ancestor].allocated - deltaAllocated)
-            nodes[ancestor].itemCount = max(0, nodes[ancestor].itemCount - deltaItems)
-            nodes[ancestor].fileCount = max(0, nodes[ancestor].fileCount - deltaFiles)
-            nodes[ancestor].folderCount = max(0, nodes[ancestor].folderCount - deltaFolders)
-            ancestor = nodes[ancestor].parentIndex
+        while ancestor >= 0 && ancestor < compactNodes.count {
+            compactNodes[ancestor].size = max(0, compactNodes[ancestor].size - deltaSize)
+            compactNodes[ancestor].allocated = max(0, compactNodes[ancestor].allocated - deltaAllocated)
+            compactNodes[ancestor].fileCount = compactNodes[ancestor].fileCount > deltaFiles
+                ? (compactNodes[ancestor].fileCount - deltaFiles) : 0
+            compactNodes[ancestor].folderCount = compactNodes[ancestor].folderCount > deltaFolders
+                ? (compactNodes[ancestor].folderCount - deltaFolders) : 0
+            ancestor = Int(compactNodes[ancestor].parentIndex)
         }
     }
 
-    /// Replaces the subtree rooted at `targetIndex` with a freshly rescanned subtree `replacement`.
+    /// Replaces the subtree rooted at `targetIndex` with a freshly rescanned subtree `replacement`,
+    /// reusing the old subtree's node slots so repeated targeted rescans do not grow `compactNodes` unboundedly.
     public func replaceSubtree(at targetIndex: Int, with replacement: DiskScanTree) {
-        guard targetIndex >= 0 && targetIndex < nodes.count else { return }
-        guard !nodes[targetIndex].isDeleted else { return }
-        guard !replacement.nodes.isEmpty else { return }
+        guard targetIndex >= 0 && targetIndex < compactNodes.count else { return }
+        guard !compactNodes[targetIndex].isDeleted else { return }
+        guard !replacement.compactNodes.isEmpty else { return }
 
-        let oldTarget = nodes[targetIndex]
-        let newRoot = replacement.nodes[0]
+        let oldTarget = compactNodes[targetIndex]
+        let newRoot = replacement.compactNodes[0]
 
-        // Mark old children deleted
-        var oldStack = oldTarget.children
-        while let cur = oldStack.popLast() {
-            if nodes[cur].isDeleted { continue }
-            nodes[cur].isDeleted = true
-            for child in nodes[cur].children {
-                oldStack.append(child)
+        // Collect all old descendant slots for reuse and mark them deleted
+        var freeSlots: [Int] = []
+        var oldStack: [Int32] = []
+        var ch = oldTarget.firstChild
+        while ch >= 0 {
+            oldStack.append(ch)
+            ch = compactNodes[Int(ch)].nextSibling
+        }
+        while let cur32 = oldStack.popLast() {
+            let cur = Int(cur32)
+            if compactNodes[cur].isDeleted { continue }
+            var c = compactNodes[cur].firstChild
+            while c >= 0 {
+                let next = compactNodes[Int(c)].nextSibling
+                oldStack.append(c)
+                c = next
             }
+            compactNodes[cur].isDeleted = true
+            compactNodes[cur].firstChild = CompactDiskNode.noNode
+            compactNodes[cur].nextSibling = CompactDiskNode.noNode
+            freeSlots.append(cur)
         }
 
         // Build extension ID remapping table
@@ -684,61 +1035,139 @@ public final class DiskScanTree: @unchecked Sendable {
             }
         }
 
-        // Append non-root nodes from replacement with offset indices
-        let baseOffset = nodes.count - 1 // replacement index k (>=1) maps to baseOffset + k
-        var newDirectChildren: [Int] = []
-        newDirectChildren.reserveCapacity(newRoot.children.count)
+        // Assign destination indices for every node in `replacement`, reusing `freeSlots` first
+        let rCount = replacement.compactNodes.count
+        var mappedIds = [Int32](repeating: CompactDiskNode.noNode, count: rCount)
+        mappedIds[0] = Int32(targetIndex)
 
-        for rIdx in 1..<replacement.nodes.count {
-            let rNode = replacement.nodes[rIdx]
-            let mappedId = baseOffset + rIdx
-            let mappedParent = rNode.parentIndex == 0 ? targetIndex : (baseOffset + rNode.parentIndex)
-            let mappedChildren = rNode.children.map { baseOffset + $0 }
-            let mappedExt = rNode.isDirectory ? 0 : extRemap[Int(rNode.extId)]
-            nodes.append(DiskNodeRecord(
-                id: mappedId,
-                parentIndex: mappedParent,
-                name: rNode.name,
-                isDirectory: rNode.isDirectory,
-                size: rNode.size,
-                allocated: rNode.allocated,
-                itemCount: rNode.itemCount,
-                fileCount: rNode.fileCount,
-                folderCount: rNode.folderCount,
-                extId: mappedExt,
-                modifiedAt: rNode.modifiedAt,
-                children: mappedChildren,
-                isDeleted: false
-            ))
-            if rNode.parentIndex == 0 {
-                newDirectChildren.append(mappedId)
+        var freeCursor = 0
+        var extraNeeded = 0
+        for rIdx in 1..<rCount {
+            if freeCursor < freeSlots.count {
+                mappedIds[rIdx] = Int32(freeSlots[freeCursor])
+                freeCursor += 1
+            } else {
+                mappedIds[rIdx] = Int32(compactNodes.count + extraNeeded)
+                extraNeeded += 1
             }
         }
 
+        if extraNeeded > 0 {
+            let placeholder = CompactDiskNode(
+                parentIndex: CompactDiskNode.noNode,
+                nameOffset: 0,
+                nameLength: 0,
+                isDirectory: false,
+                size: 0,
+                allocated: 0,
+                fileCount: 0,
+                folderCount: 0,
+                extId: 0,
+                isDeleted: true
+            )
+            compactNodes.append(contentsOf: repeatElement(placeholder, count: extraNeeded))
+        }
+
+        // Append non-root names from replacement's pool
+        let nameBase = namePool.count
+        let canAppendPool = nameBase + replacement.namePool.count <= Int(UInt32.max)
+        if canAppendPool {
+            namePool.append(contentsOf: replacement.namePool)
+        }
+
+        for rIdx in 1..<rCount {
+            var node = replacement.compactNodes[rIdx]
+            let dstIdx = Int(mappedIds[rIdx])
+            node.parentIndex = node.parentIndex >= 0 ? mappedIds[Int(node.parentIndex)] : Int32(targetIndex)
+            node.firstChild = node.firstChild >= 0 ? mappedIds[Int(node.firstChild)] : CompactDiskNode.noNode
+            node.nextSibling = node.nextSibling >= 0 ? mappedIds[Int(node.nextSibling)] : CompactDiskNode.noNode
+            if canAppendPool {
+                node.nameOffset = UInt32(nameBase) &+ node.nameOffset
+            } else {
+                node.nameOffset = 0
+                node.nameLengthAndFlags &= ~UInt16(CompactDiskNode.maxNameLength)
+            }
+            if !node.isDirectory {
+                node.extId = extRemap[Int(node.extId)]
+            }
+            compactNodes[dstIdx] = node
+        }
+
         // Update target node itself
-        nodes[targetIndex].size = newRoot.size
-        nodes[targetIndex].allocated = newRoot.allocated
-        nodes[targetIndex].itemCount = newRoot.itemCount
-        nodes[targetIndex].fileCount = newRoot.fileCount
-        nodes[targetIndex].folderCount = newRoot.folderCount
-        nodes[targetIndex].children = newDirectChildren
+        compactNodes[targetIndex].size = newRoot.size
+        compactNodes[targetIndex].allocated = newRoot.allocated
+        compactNodes[targetIndex].fileCount = newRoot.fileCount
+        compactNodes[targetIndex].folderCount = newRoot.folderCount
+        compactNodes[targetIndex].firstChild = newRoot.firstChild >= 0
+            ? mappedIds[Int(newRoot.firstChild)]
+            : CompactDiskNode.noNode
 
         // Propagate deltas to ancestors
         let dSize = newRoot.size - oldTarget.size
         let dAlloc = newRoot.allocated - oldTarget.allocated
-        let dItems = newRoot.itemCount - oldTarget.itemCount
-        let dFiles = newRoot.fileCount - oldTarget.fileCount
-        let dFolders = newRoot.folderCount - oldTarget.folderCount
+        let dFiles = Int64(newRoot.fileCount) - Int64(oldTarget.fileCount)
+        let dFolders = Int64(newRoot.folderCount) - Int64(oldTarget.folderCount)
 
-        var ancestor = oldTarget.parentIndex
-        while ancestor >= 0 && ancestor < nodes.count {
-            nodes[ancestor].size = max(0, nodes[ancestor].size + dSize)
-            nodes[ancestor].allocated = max(0, nodes[ancestor].allocated + dAlloc)
-            nodes[ancestor].itemCount = max(0, nodes[ancestor].itemCount + dItems)
-            nodes[ancestor].fileCount = max(0, nodes[ancestor].fileCount + dFiles)
-            nodes[ancestor].folderCount = max(0, nodes[ancestor].folderCount + dFolders)
-            ancestor = nodes[ancestor].parentIndex
+        var ancestor = Int(oldTarget.parentIndex)
+        while ancestor >= 0 && ancestor < compactNodes.count {
+            compactNodes[ancestor].size = max(0, compactNodes[ancestor].size + dSize)
+            compactNodes[ancestor].allocated = max(0, compactNodes[ancestor].allocated + dAlloc)
+            compactNodes[ancestor].fileCount = UInt32(clamping: max(0, Int64(compactNodes[ancestor].fileCount) + dFiles))
+            compactNodes[ancestor].folderCount = UInt32(clamping: max(0, Int64(compactNodes[ancestor].folderCount) + dFolders))
+            ancestor = Int(compactNodes[ancestor].parentIndex)
         }
+    }
+
+    // MARK: - Internal Name Pool & Materialization Helpers
+
+    @inline(__always)
+    internal static func appendName(_ name: String, to pool: inout [UInt8]) -> (offset: UInt32, length: UInt16) {
+        let utf8 = name.utf8
+        let byteLen = min(utf8.count, CompactDiskNode.maxNameLength)
+        guard byteLen > 0 else { return (0, 0) }
+        guard pool.count + byteLen <= Int(UInt32.max) else { return (0, 0) }
+        let offset = UInt32(pool.count)
+        if byteLen == utf8.count {
+            pool.append(contentsOf: utf8)
+        } else {
+            pool.append(contentsOf: utf8.prefix(byteLen))
+        }
+        return (offset, UInt16(byteLen))
+    }
+
+    @inline(__always)
+    private func decodeName(of node: CompactDiskNode) -> String {
+        let offset = Int(node.nameOffset)
+        let len = node.nameLength
+        guard len > 0, offset >= 0, offset + len <= namePool.count else { return "" }
+        return namePool.withUnsafeBufferPointer { buf in
+            let slice = UnsafeBufferPointer(rebasing: buf[offset..<(offset + len)])
+            return String(decoding: slice, as: UTF8.self)
+        }
+    }
+
+    private func materializeNode(at index: Int, includeChildren: Bool) -> DiskNodeRecord {
+        let n = compactNodes[index]
+        return DiskNodeRecord(
+            id: index,
+            parentIndex: Int(n.parentIndex),
+            name: decodeName(of: n),
+            isDirectory: n.isDirectory,
+            size: n.size,
+            allocated: n.allocated,
+            itemCount: n.itemCount,
+            fileCount: Int64(n.fileCount),
+            folderCount: Int64(n.folderCount),
+            extId: n.extId,
+            modifiedAt: n.modifiedAt,
+            children: includeChildren ? children(of: index) : [],
+            isDeleted: n.isDeleted
+        )
+    }
+
+    @inline(__always)
+    private static func asciiLower(_ byte: UInt8) -> UInt8 {
+        (byte >= 65 && byte <= 90) ? (byte + 32) : byte
     }
 
     // MARK: - Helpers

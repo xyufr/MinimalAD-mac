@@ -179,15 +179,23 @@ struct MainSettingsView: View {
             visitedTabs.insert(store.selectedSettingsTab)
             hasScreenPermission = ScreenCaptureService.hasPermission()
             hasAccessibilityPermission = ScrollCaptureController.hasAccessibilityPermission()
+            if store.selectedSettingsTab == 4 {
+                store.diskUsageModel.cancelIdleRelease()
+            }
         }
         .onChange(of: store.selectedSettingsTab) { oldTab, newTab in
             visitedTabs.insert(newTab)
             if oldTab == 1 && newTab != 1 {
                 NSApp.keyWindow?.makeFirstResponder(nil)
             }
+            if oldTab == 4 && newTab != 4 {
+                store.diskUsageModel.scheduleIdleRelease()
+            }
             if newTab == 1 {
                 hasScreenPermission = ScreenCaptureService.hasPermission()
                 hasAccessibilityPermission = ScrollCaptureController.hasAccessibilityPermission()
+            } else if newTab == 4 {
+                store.diskUsageModel.prepareForDisplay(store: store)
             }
         }
         .onChange(of: store.config.language) { _, _ in

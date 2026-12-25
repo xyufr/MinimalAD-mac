@@ -107,6 +107,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func openSettingsWindow(tab: Int = 0) {
         store.selectedSettingsTab = tab
+        if tab == 4 {
+            store.diskUsageModel.cancelIdleRelease()
+        }
         NSApp.setActivationPolicy(.regular)
 
         if let win = settingsWindow {
@@ -145,7 +148,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         if let win = notification.object as? NSWindow, win === settingsWindow {
-            // Return to clean menu-bar-only mode when Settings window is closed
+            // Tear down the Settings window & release heavy Disk Usage scan trees when returning to menu-bar mode
+            win.makeFirstResponder(nil)
+            win.delegate = nil
+            win.contentView = nil
+            settingsWindow = nil
+            store.diskUsageModel.releaseMemory()
             NSApp.setActivationPolicy(.accessory)
         }
     }

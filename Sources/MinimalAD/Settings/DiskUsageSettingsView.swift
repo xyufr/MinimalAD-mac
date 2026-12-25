@@ -76,10 +76,13 @@ public final class DiskUsageViewModel: ObservableObject {
 
     private var cancelFlag: AtomicDiskCancelFlag? = nil
     private var derivedGeneration: Int = 0
+    private var idleReleaseTask: Task<Void, Never>? = nil
+    private var pendingReleaseAfterDelete: Bool = false
     private var cachedNoExtDisplay: String = "(no extension)"
     private var cachedNoExtType: String = "No extension"
 
     private static let defaultChildrenCap = 1500
+    private static let defaultIdleReleaseSeconds: UInt64 = 30
 
     private static let byteFormatter: ByteCountFormatter = {
         let fmt = ByteCountFormatter()
@@ -123,7 +126,7 @@ public final class DiskUsageViewModel: ObservableObject {
     }
 
     public var selectedNode: DiskNodeRecord? {
-        tree?.node(at: selectedNodeId) ?? tree?.rootNode
+        tree?.nodeSummary(at: selectedNodeId) ?? tree?.nodeSummary(at: tree?.rootIndex ?? 0)
     }
 
     public var selectedPath: String {
@@ -141,19 +144,19 @@ public final class DiskUsageViewModel: ObservableObject {
         if idx == tree.rootIndex {
             return tree.rootPath == "/" ? "/" : (tree.rootPath as NSString).lastPathComponent
         }
-        return tree.node(at: idx)?.name ?? tree.rootPath
+        return tree.isDeleted(at: idx) ? tree.rootPath : tree.nodeName(at: idx)
     }
 
     public var effectiveScopeIndex: Int {
         guard let tree else { return 0 }
         if leftMode == .largeFiles {
-            if tree.node(at: largeFilesScopeId) != nil {
+            if !tree.isDeleted(at: largeFilesScopeId) {
                 return largeFilesScopeId
             }
             return tree.rootIndex
         }
-        if let n = tree.node(at: selectedNodeId) {
-            return n.isDirectory ? n.id : max(0, n.parentIndex)
+        if !tree.isDeleted(at: selectedNodeId) {
+            return tree.isDirectory(at: selectedNodeId) ? selectedNodeId : max(0, tree.parentIndex(of: selectedNodeId))
         }
         return tree.rootIndex
     }
@@ -163,7 +166,7 @@ public final class DiskUsageViewModel: ObservableObject {
         if largeFilesScopeId == tree.rootIndex {
             return tree.rootPath == "/" ? "/" : (tree.rootPath as NSString).lastPathComponent
         }
-        return tree.node(at: largeFilesScopeId)?.name ?? tree.rootPath
+        return tree.isDeleted(at: largeFilesScopeId) ? tree.rootPath : tree.nodeName(at: largeFilesScopeId)
     }
 
     public var queuedSummary: (count: Int, bytes: Int64) {
@@ -171,7 +174,7 @@ public final class DiskUsageViewModel: ObservableObject {
         var total: Int64 = 0
         var count = 0
         for id in queuedNodeIds {
-            if let n = tree.node(at: id) {
+            if let n = tree.nodeSummary(at: id) {
                 total += n.allocated > 0 ? n.allocated : n.size
                 count += 1
             }
@@ -179,10 +182,66 @@ public final class DiskUsageViewModel: ObservableObject {
         return (count, total)
     }
 
-    public func ensureScanned(store: AppStore) async {
+    public func cancelIdleRelease() {
+        idleReleaseTask?.cancel()
+        idleReleaseTask = nil
+        pendingReleaseAfterDelete = false
+    }
+
+    /// Schedules automatic release of the in-memory `DiskScanTree` after leaving the Disk Usage tab.
+    public func scheduleIdleRelease(afterSeconds seconds: UInt64 = 30) {
+        idleReleaseTask?.cancel()
+        idleReleaseTask = nil
+        guard tree != nil || isScanning else { return }
+
+        let delayNs = seconds * 1_000_000_000
+        idleReleaseTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: delayNs)
+            guard !Task.isCancelled, let self else { return }
+            self.releaseMemory()
+        }
+    }
+
+    /// Immediately releases the scanned directory tree and derived tables to minimize background memory.
+    /// If a deletion is currently running, defers release until deletion finishes.
+    public func releaseMemory() {
+        idleReleaseTask?.cancel()
+        idleReleaseTask = nil
+
+        if isDeleting {
+            pendingReleaseAfterDelete = true
+            return
+        }
+
+        cancelFlag?.cancel()
+        cancelFlag = nil
+        isScanning = false
+        scanProgress = nil
+        derivedGeneration += 1
+
+        tree = nil
+        visibleTreeRows = []
+        fileTypeStats = []
+        largeFiles = []
+        queuedNodeIds.removeAll(keepingCapacity: false)
+        uncappedParents.removeAll(keepingCapacity: false)
+        expandedNodes = [0]
+        selectedNodeId = 0
+        largeFilesScopeId = 0
+        inspectedLargeFileId = nil
+        activeExtFilter = nil
+    }
+
+    /// Prepares lightweight metadata (volumes & localized labels) when the tab becomes visible without auto-scanning.
+    public func prepareForDisplay(store: AppStore) {
+        cancelIdleRelease()
         refreshVolumes()
         cachedNoExtDisplay = store.t("DiskNoExtDisplay")
         cachedNoExtType = store.t("DiskNoExtType")
+    }
+
+    public func ensureScanned(store: AppStore) async {
+        prepareForDisplay(store: store)
         guard tree == nil && !isScanning else { return }
         await startScan(path: targetPath, store: store)
     }
@@ -192,6 +251,7 @@ public final class DiskUsageViewModel: ObservableObject {
     }
 
     public func startScan(path: String, store: AppStore) async {
+        cancelIdleRelease()
         cancelFlag?.cancel()
         let normalized = DiskUsageScanner.normalizePath(path)
         targetPath = normalized
@@ -284,14 +344,29 @@ public final class DiskUsageViewModel: ObservableObject {
         scanProgress = nil
 
         if !subTree.wasCancelled {
+            // Clear stale references to descendants before slot reuse inside replaceSubtree
+            queuedNodeIds = queuedNodeIds.filter { !tree.isDescendant($0, of: nodeIndex) }
+            expandedNodes = expandedNodes.filter { !tree.isDescendant($0, of: nodeIndex) }
+            uncappedParents = uncappedParents.filter { !tree.isDescendant($0, of: nodeIndex) }
+            if let inspected = inspectedLargeFileId, tree.isDescendant(inspected, of: nodeIndex) {
+                inspectedLargeFileId = nil
+            }
+            if tree.isDescendant(largeFilesScopeId, of: nodeIndex) {
+                largeFilesScopeId = nodeIndex
+            }
+            if tree.isDescendant(selectedNodeId, of: nodeIndex) {
+                selectedNodeId = nodeIndex
+            }
+
             tree.replaceSubtree(at: nodeIndex, with: subTree)
-            queuedNodeIds = queuedNodeIds.filter { tree.node(at: $0) != nil }
+            queuedNodeIds = queuedNodeIds.filter { !tree.isDeleted(at: $0) }
             refreshVolumes()
             rebuildVisibleTreeRows()
             recomputeDerivedAnalyticsAsync()
-            let sizeStr = formatBytes(subTree.rootNode.allocated > 0 ? subTree.rootNode.allocated : subTree.rootNode.size)
+            let subRoot = subTree.nodeSummary(at: subTree.rootIndex) ?? subTree.rootNode
+            let sizeStr = formatBytes(subRoot.allocated > 0 ? subRoot.allocated : subRoot.size)
             let durationStr = String(format: "%.1f", subTree.scanDurationSeconds)
-            store.setStatus(key: "DiskScanDoneFmt", folderPath, durationStr, formatCount(subTree.rootNode.fileCount), sizeStr)
+            store.setStatus(key: "DiskScanDoneFmt", folderPath, durationStr, formatCount(subRoot.fileCount), sizeStr)
         }
     }
 
@@ -299,8 +374,8 @@ public final class DiskUsageViewModel: ObservableObject {
         guard selectedNodeId != nodeIndex else { return }
         let prevScope = effectiveScopeIndex
         selectedNodeId = nodeIndex
-        if leftMode == .tree, let tree, let n = tree.node(at: nodeIndex) {
-            largeFilesScopeId = n.isDirectory ? n.id : max(0, n.parentIndex)
+        if leftMode == .tree, let tree, !tree.isDeleted(at: nodeIndex) {
+            largeFilesScopeId = tree.isDirectory(at: nodeIndex) ? nodeIndex : max(0, tree.parentIndex(of: nodeIndex))
         }
         if effectiveScopeIndex != prevScope {
             recomputeDerivedAnalyticsAsync()
@@ -311,8 +386,8 @@ public final class DiskUsageViewModel: ObservableObject {
         if mode == .largeFiles {
             inspectedLargeFileId = nil
             if leftMode != .largeFiles {
-                if let tree, let n = tree.node(at: selectedNodeId) {
-                    largeFilesScopeId = n.isDirectory ? n.id : max(0, n.parentIndex)
+                if let tree, !tree.isDeleted(at: selectedNodeId) {
+                    largeFilesScopeId = tree.isDirectory(at: selectedNodeId) ? selectedNodeId : max(0, tree.parentIndex(of: selectedNodeId))
                 }
                 leftMode = .largeFiles
                 recomputeDerivedAnalyticsAsync()
@@ -329,7 +404,7 @@ public final class DiskUsageViewModel: ObservableObject {
     }
 
     public func openLargeFileDetail(_ nodeIndex: Int) {
-        guard let tree, tree.node(at: nodeIndex) != nil else { return }
+        guard let tree, !tree.isDeleted(at: nodeIndex) else { return }
         selectedNodeId = nodeIndex
         inspectedLargeFileId = nodeIndex
     }
@@ -348,29 +423,29 @@ public final class DiskUsageViewModel: ObservableObject {
     }
 
     public func locateInTree(_ nodeIndex: Int) {
-        guard let tree, tree.node(at: nodeIndex) != nil else { return }
-        var cur = tree.nodes[nodeIndex].parentIndex
+        guard let tree, !tree.isDeleted(at: nodeIndex) else { return }
+        var cur = tree.parentIndex(of: nodeIndex)
         while cur >= 0 {
             expandedNodes.insert(cur)
-            cur = tree.nodes[cur].parentIndex
+            cur = tree.parentIndex(of: cur)
         }
         inspectedLargeFileId = nil
         leftMode = .tree
         selectedNodeId = nodeIndex
-        if let n = tree.node(at: nodeIndex) {
-            largeFilesScopeId = n.isDirectory ? n.id : max(0, n.parentIndex)
-        }
+        largeFilesScopeId = tree.isDirectory(at: nodeIndex) ? nodeIndex : max(0, tree.parentIndex(of: nodeIndex))
         rebuildVisibleTreeRows()
         recomputeDerivedAnalyticsAsync()
     }
 
     public func siblingFiles(of nodeIndex: Int, limit: Int = 30) -> [DiskNodeRecord] {
-        guard let tree, let node = tree.node(at: nodeIndex), node.parentIndex >= 0 else { return [] }
-        let sorted = tree.sortedChildren(of: node.parentIndex, by: .allocated, ascending: false)
+        guard let tree, !tree.isDeleted(at: nodeIndex) else { return [] }
+        let parentIdx = tree.parentIndex(of: nodeIndex)
+        guard parentIdx >= 0 else { return [] }
+        let sorted = tree.sortedChildren(of: parentIdx, by: .allocated, ascending: false)
         var result: [DiskNodeRecord] = []
         result.reserveCapacity(min(sorted.count, limit))
         for idx in sorted {
-            guard idx != nodeIndex, let child = tree.node(at: idx), !child.isDirectory else { continue }
+            guard idx != nodeIndex, let child = tree.nodeSummary(at: idx), !child.isDirectory else { continue }
             result.append(child)
             if result.count >= limit { break }
         }
@@ -429,7 +504,7 @@ public final class DiskUsageViewModel: ObservableObject {
     }
 
     public func toggleQueue(nodeIndex: Int) {
-        guard let tree, tree.node(at: nodeIndex) != nil else { return }
+        guard let tree, !tree.isDeleted(at: nodeIndex) else { return }
         let path = tree.fullPath(of: nodeIndex)
         guard !DiskDeletionService.isProtectedPath(path) else { return }
         if queuedNodeIds.contains(nodeIndex) {
@@ -463,7 +538,7 @@ public final class DiskUsageViewModel: ObservableObject {
 
         // Deduplicate & drop descendants whose ancestor is also being deleted
         let uniqueValid = Array(Set(nodeIndices)).filter { idx in
-            guard idx != tree.rootIndex, tree.node(at: idx) != nil else { return false }
+            guard idx != tree.rootIndex, !tree.isDeleted(at: idx) else { return false }
             let path = tree.fullPath(of: idx)
             return !DiskDeletionService.isProtectedPath(path)
         }
@@ -471,17 +546,17 @@ public final class DiskUsageViewModel: ObservableObject {
 
         let targetSet = Set(uniqueValid)
         let topTargets = uniqueValid.filter { idx in
-            var cur = tree.nodes[idx].parentIndex
+            var cur = tree.parentIndex(of: idx)
             while cur >= 0 {
                 if targetSet.contains(cur) { return false }
-                cur = tree.nodes[cur].parentIndex
+                cur = tree.parentIndex(of: cur)
             }
             return true
         }
         guard !topTargets.isEmpty else { return }
 
         let pairs: [(index: Int, path: String, bytes: Int64)] = topTargets.compactMap { idx in
-            guard let n = tree.node(at: idx) else { return nil }
+            guard let n = tree.nodeSummary(at: idx) else { return nil }
             let bytes = n.allocated > 0 ? n.allocated : n.size
             return (idx, tree.fullPath(of: idx), bytes)
         }
@@ -493,7 +568,13 @@ public final class DiskUsageViewModel: ObservableObject {
         }
 
         isDeleting = true
-        defer { isDeleting = false }
+        defer {
+            isDeleting = false
+            if pendingReleaseAfterDelete {
+                pendingReleaseAfterDelete = false
+                releaseMemory()
+            }
+        }
 
         let pathsToDelete = pairs.map(\.path)
         let outcome = await Task.detached(priority: .userInitiated) {
@@ -513,14 +594,14 @@ public final class DiskUsageViewModel: ObservableObject {
         }
 
         // Remove any queued IDs that were children of deleted folders
-        queuedNodeIds = queuedNodeIds.filter { tree.node(at: $0) != nil }
-        if let inspected = inspectedLargeFileId, tree.node(at: inspected) == nil {
+        queuedNodeIds = queuedNodeIds.filter { !tree.isDeleted(at: $0) }
+        if let inspected = inspectedLargeFileId, tree.isDeleted(at: inspected) {
             inspectedLargeFileId = nil
         }
-        if tree.node(at: largeFilesScopeId) == nil {
+        if tree.isDeleted(at: largeFilesScopeId) {
             largeFilesScopeId = tree.rootIndex
         }
-        if tree.node(at: selectedNodeId) == nil {
+        if tree.isDeleted(at: selectedNodeId) {
             selectedNodeId = leftMode == .largeFiles ? largeFilesScopeId : tree.rootIndex
         }
 
@@ -566,7 +647,7 @@ public final class DiskUsageViewModel: ObservableObject {
             let filtered: [Int]
             if hasQuery {
                 filtered = sorted.filter { childIdx in
-                    tree.nodes[childIdx].name.lowercased().contains(trimmed)
+                    tree.nameContainsLowercased(at: childIdx, lowercasedQuery: trimmed)
                 }
             } else {
                 filtered = sorted
@@ -577,8 +658,8 @@ public final class DiskUsageViewModel: ObservableObject {
 
             for i in 0..<limit {
                 let idx = filtered[i]
-                let n = tree.nodes[idx]
-                let hasChildren = n.isDirectory && n.children.contains(where: { !tree.nodes[$0].isDeleted })
+                guard let n = tree.nodeSummary(at: idx) else { continue }
+                let hasChildren = n.isDirectory && tree.hasActiveChildren(of: idx)
                 let isExp = hasChildren && expandedNodes.contains(idx)
                 let pct = tree.parentPercent(of: idx, byAllocated: true)
                 let extKey = n.isDirectory ? "" : tree.extensionKey(for: n.extId)
@@ -733,7 +814,7 @@ struct DiskUsageSettingsView: View {
             }
         }
         .onAppear {
-            Task { await model.ensureScanned(store: store) }
+            model.prepareForDisplay(store: store)
         }
         .onChange(of: store.config.language) { _, _ in
             model.updateLanguageStrings(store: store)
@@ -854,7 +935,7 @@ struct DiskUsageSettingsView: View {
                 scanIssuesPopover(pal: pal)
             }
 
-            // Rescan / Stop Button
+            // Scan / Rescan / Stop Button
             if model.isScanning {
                 Button {
                     model.cancelScan()
@@ -872,22 +953,26 @@ struct DiskUsageSettingsView: View {
                 }
                 .buttonStyle(.plain)
             } else {
+                let isInitialScan = model.tree == nil
                 Button {
                     Task { await model.startScan(path: model.targetPath, store: store) }
                 } label: {
                     HStack(spacing: 4) {
-                        Image(systemName: "arrow.clockwise")
+                        Image(systemName: isInitialScan ? "magnifyingglass" : "arrow.clockwise")
                             .font(.system(size: 11))
-                        Text(store.t("DiskRescan"))
-                            .font(.system(size: 11.5, weight: .medium))
+                        Text(store.t(isInitialScan ? "DiskScan" : "DiskRescan"))
+                            .font(.system(size: 11.5, weight: isInitialScan ? .semibold : .medium))
                     }
-                    .foregroundStyle(pal.secondaryButtonFg)
+                    .foregroundStyle(isInitialScan ? pal.onAccent : pal.secondaryButtonFg)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
                     .background(
                         RoundedRectangle(cornerRadius: 6)
-                            .fill(pal.secondaryButtonBg)
-                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(pal.borderSubtle, lineWidth: 1))
+                            .fill(isInitialScan ? pal.accentPrimary : pal.secondaryButtonBg)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 6)
+                                    .stroke(isInitialScan ? Color.clear : pal.borderSubtle, lineWidth: 1)
+                            )
                     )
                 }
                 .buttonStyle(.plain)
@@ -1238,7 +1323,7 @@ struct DiskUsageSettingsView: View {
             if model.leftMode == .tree {
                 treeTableView(pal: pal)
             } else if let detailId = model.inspectedLargeFileId,
-                      model.tree?.node(at: detailId) != nil {
+                      model.tree?.isDeleted(at: detailId) == false {
                 largeFileDetailView(nodeIndex: detailId, pal: pal)
             } else {
                 largeFilesTableView(pal: pal)
@@ -1305,9 +1390,11 @@ struct DiskUsageSettingsView: View {
 
                 if model.tree == nil && model.isScanning {
                     scanningPlaceholder(pal: pal)
+                } else if model.tree == nil {
+                    idleScanPromptPlaceholder(pal: pal)
                 } else if model.visibleTreeRows.isEmpty {
                     emptyPlaceholder(
-                        text: model.tree == nil ? store.t("DiskEmptyHint") : store.t("DiskNoMatches"),
+                        text: store.t("DiskNoMatches"),
                         pal: pal
                     )
                 } else {
@@ -1512,9 +1599,11 @@ struct DiskUsageSettingsView: View {
 
             if model.tree == nil && model.isScanning {
                 scanningPlaceholder(pal: pal)
+            } else if model.tree == nil {
+                idleScanPromptPlaceholder(pal: pal)
             } else if model.largeFiles.isEmpty {
                 emptyPlaceholder(
-                    text: model.tree == nil ? store.t("DiskEmptyHint") : store.t("DiskNoMatches"),
+                    text: store.t("DiskNoMatches"),
                     pal: pal
                 )
             } else {
@@ -1627,16 +1716,16 @@ struct DiskUsageSettingsView: View {
 
     @ViewBuilder
     private func largeFileDetailView(nodeIndex: Int, pal: ThemePalette) -> some View {
-        if let tree = model.tree, let node = tree.node(at: nodeIndex) {
+        if let tree = model.tree, let node = tree.nodeSummary(at: nodeIndex) {
             let fullPath = tree.fullPath(of: nodeIndex)
             let extKey = tree.extensionKey(for: node.extId)
             let colorHex = DiskScanTree.colorHex(forExtension: extKey)
             let isProtected = DiskDeletionService.isProtectedPath(fullPath)
-            let scopeNode = tree.node(at: model.largeFilesScopeId) ?? tree.rootNode
+            let scopeNode = tree.nodeSummary(at: model.largeFilesScopeId) ?? tree.nodeSummary(at: tree.rootIndex) ?? tree.rootNode
             let scopeTotal = scopeNode.allocated > 0 ? scopeNode.allocated : scopeNode.size
             let fileMetric = node.allocated > 0 ? node.allocated : node.size
             let sharePct = scopeTotal > 0 ? min(100.0, (Double(fileMetric) / Double(scopeTotal)) * 100.0) : 0.0
-            let parentNode = node.parentIndex >= 0 ? tree.node(at: node.parentIndex) : nil
+            let parentNode = node.parentIndex >= 0 ? tree.nodeSummary(at: node.parentIndex) : nil
             let parentPath = node.parentIndex >= 0 ? tree.fullPath(of: node.parentIndex) : ""
             let parentProtected = parentPath.isEmpty || DiskDeletionService.isProtectedPath(parentPath)
             let siblings = model.siblingFiles(of: nodeIndex, limit: 30)
@@ -2333,6 +2422,36 @@ struct DiskUsageSettingsView: View {
                     .font(.system(size: 12))
                     .foregroundStyle(pal.textSecondary)
             }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func idleScanPromptPlaceholder(pal: ThemePalette) -> some View {
+        VStack(spacing: 10) {
+            Text(store.t("DiskEmptyHint"))
+                .font(.system(size: 12))
+                .foregroundStyle(pal.textSecondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 24)
+
+            Button {
+                Task { await model.startScan(path: model.targetPath, store: store) }
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 11.5, weight: .semibold))
+                    Text("\(store.t("DiskScan"))  (\(model.targetPath))")
+                        .font(.system(size: 12, weight: .semibold))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .foregroundStyle(pal.onAccent)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6.5)
+                .background(RoundedRectangle(cornerRadius: 7).fill(pal.accentPrimary))
+            }
+            .buttonStyle(.plain)
+            .disabled(model.isDeleting)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

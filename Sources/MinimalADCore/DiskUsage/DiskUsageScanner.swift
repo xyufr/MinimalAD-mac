@@ -3,7 +3,7 @@ import Darwin
 
 /// High-performance, multi-threaded POSIX disk usage scanner for macOS APFS & local volumes.
 /// Avoids symlink loops, deduplicates hardlinks, skips APFS duplicate/virtual mountpoints when scanning `/`,
-/// and reports permission/I/O issues cleanly without spawning external processes.
+/// and builds a compact 48-byte-per-node `DiskScanTree` without per-node heap allocations.
 public final class DiskUsageScanner: Sendable {
     private struct InodeKey: Hashable, Sendable {
         let dev: dev_t
@@ -88,7 +88,8 @@ public final class DiskUsageScanner: Sendable {
     }
 
     private final class SubtreeArena: @unchecked Sendable {
-        var nodes: [DiskNodeRecord] = []
+        var nodes: [CompactDiskNode] = []
+        var namePool: [UInt8] = []
         var extensions: [String] = ["", ""] // 0 = dir, 1 = no extension
         var extMap: [String: UInt16] = ["": DiskScanTree.noExtensionId]
         var issues: [DiskScanIssue] = []
@@ -105,6 +106,11 @@ public final class DiskUsageScanner: Sendable {
                 return id
             }
             return DiskScanTree.noExtensionId
+        }
+
+        @inline(__always)
+        func appendName(_ name: String) -> (offset: UInt32, length: UInt16) {
+            DiskScanTree.appendName(name, to: &namePool)
         }
 
         func recordIssue(path: String, errCode: Int32) {
@@ -183,14 +189,14 @@ public final class DiskUsageScanner: Sendable {
 
         // Read top-level directory entries first so we can fan out top-level subdirectories across workers.
         let rootArena = SubtreeArena()
-        rootArena.nodes.append(DiskNodeRecord(
-            id: 0,
-            parentIndex: -1,
-            name: rootName,
+        let (rootNameOff, rootNameLen) = rootArena.appendName(rootName)
+        rootArena.nodes.append(CompactDiskNode(
+            parentIndex: CompactDiskNode.noNode,
+            nameOffset: rootNameOff,
+            nameLength: rootNameLen,
             isDirectory: true,
             size: 0,
             allocated: 0,
-            itemCount: 1,
             fileCount: 0,
             folderCount: 1,
             extId: 0
@@ -200,7 +206,8 @@ public final class DiskUsageScanner: Sendable {
             rootArena.recordIssue(path: normalizedRoot, errCode: errno)
             return DiskScanTree(
                 rootPath: normalizedRoot,
-                nodes: rootArena.nodes,
+                compactNodes: rootArena.nodes,
+                namePool: rootArena.namePool,
                 extensions: rootArena.extensions,
                 issues: rootArena.issues,
                 totalIssueCount: rootArena.totalIssues,
@@ -216,6 +223,9 @@ public final class DiskUsageScanner: Sendable {
         }
 
         var topDirs: [TopDirJob] = []
+        var rootFirstChild: Int32 = CompactDiskNode.noNode
+        var rootLastChild: Int32 = CompactDiskNode.noNode
+
         let fd = dirfd(dir)
         while let dent = readdir(dir) {
             if isCancelled() { break }
@@ -248,25 +258,29 @@ public final class DiskUsageScanner: Sendable {
                 let (fileSize, fileAlloc) = Self.measureNonDirectory(st: st, ctx: ctx)
                 let ext = DiskScanTree.extractExtension(from: name)
                 let extId = rootArena.internExtension(ext)
-                let nodeId = rootArena.nodes.count
-                rootArena.nodes.append(DiskNodeRecord(
-                    id: nodeId,
+                let nodeId = Int32(rootArena.nodes.count)
+                let (nameOff, nameLen) = rootArena.appendName(name)
+                rootArena.nodes.append(CompactDiskNode(
                     parentIndex: 0,
-                    name: name,
+                    nameOffset: nameOff,
+                    nameLength: nameLen,
                     isDirectory: false,
                     size: fileSize,
                     allocated: fileAlloc,
-                    itemCount: 1,
                     fileCount: 1,
                     folderCount: 0,
                     extId: extId,
                     modifiedAt: mtime
                 ))
-                rootArena.nodes[0].children.append(nodeId)
+                if rootFirstChild < 0 {
+                    rootFirstChild = nodeId
+                } else {
+                    rootArena.nodes[Int(rootLastChild)].nextSibling = nodeId
+                }
+                rootLastChild = nodeId
                 rootArena.nodes[0].size += fileSize
                 rootArena.nodes[0].allocated += fileAlloc
-                rootArena.nodes[0].itemCount += 1
-                rootArena.nodes[0].fileCount += 1
+                rootArena.nodes[0].fileCount &+= 1
             }
         }
         closedir(dir)
@@ -298,10 +312,28 @@ public final class DiskUsageScanner: Sendable {
                 lock.unlock()
             }
 
-            func allResults() -> [SubtreeArena?] {
+            func totalCounts() -> (nodes: Int, nameBytes: Int) {
                 lock.lock()
                 defer { lock.unlock() }
-                return results
+                var n = 0
+                var b = 0
+                for arena in results {
+                    if let arena {
+                        n += arena.nodes.count
+                        b += arena.namePool.count
+                    }
+                }
+                return (n, b)
+            }
+
+            /// Transfers ownership of `results[index]` out so each worker arena can be freed immediately after merging.
+            func takeResult(at index: Int) -> SubtreeArena? {
+                lock.lock()
+                defer { lock.unlock() }
+                guard index >= 0 && index < results.count else { return nil }
+                let arena = results[index]
+                results[index] = nil
+                return arena
             }
         }
 
@@ -351,15 +383,14 @@ public final class DiskUsageScanner: Sendable {
             }
         }
 
-        let subArenas = jobState.allResults()
-
-        // Merge all worker arenas into rootArena.
-        let totalExpectedNodes = rootArena.nodes.count + subArenas.reduce(0) { $0 + ($1?.nodes.count ?? 0) }
-        rootArena.nodes.reserveCapacity(totalExpectedNodes)
+        // Pre-size final arena buffers once to avoid doubling reallocations during merge.
+        let (extraNodes, extraNameBytes) = jobState.totalCounts()
+        rootArena.nodes.reserveCapacity(rootArena.nodes.count + extraNodes)
+        rootArena.namePool.reserveCapacity(rootArena.namePool.count + extraNameBytes)
 
         let maxMergedIssues = 600
-        for case let arena? in subArenas {
-            guard !arena.nodes.isEmpty else { continue }
+        for jobIdx in 0..<topDirs.count {
+            guard let arena = jobState.takeResult(at: jobIdx), !arena.nodes.isEmpty else { continue }
 
             // Remap extension IDs into rootArena
             var extRemap = [UInt16](repeating: 0, count: arena.extensions.count)
@@ -367,48 +398,65 @@ public final class DiskUsageScanner: Sendable {
                 extRemap[i] = rootArena.internExtension(arena.extensions[i])
             }
 
-            let baseOffset = rootArena.nodes.count
+            let baseOffset = Int32(rootArena.nodes.count)
+            let nameBaseOffset = rootArena.namePool.count
+            let canAppendNames = nameBaseOffset + arena.namePool.count <= Int(UInt32.max)
+            if canAppendNames {
+                rootArena.namePool.append(contentsOf: arena.namePool)
+            }
+            // Free worker name pool right after copying
+            arena.namePool.removeAll(keepingCapacity: false)
+
             for localIdx in 0..<arena.nodes.count {
-                let ln = arena.nodes[localIdx]
-                let globalId = baseOffset + localIdx
-                let globalParent = localIdx == 0 ? 0 : (baseOffset + ln.parentIndex)
-                let globalChildren = ln.children.map { baseOffset + $0 }
-                let mappedExt = ln.isDirectory ? 0 : extRemap[Int(ln.extId)]
-                rootArena.nodes.append(DiskNodeRecord(
-                    id: globalId,
-                    parentIndex: globalParent,
-                    name: ln.name,
-                    isDirectory: ln.isDirectory,
-                    size: ln.size,
-                    allocated: ln.allocated,
-                    itemCount: ln.itemCount,
-                    fileCount: ln.fileCount,
-                    folderCount: ln.folderCount,
-                    extId: mappedExt,
-                    modifiedAt: ln.modifiedAt,
-                    children: globalChildren,
-                    isDeleted: false
-                ))
+                var ln = arena.nodes[localIdx]
+                ln.parentIndex = localIdx == 0 ? 0 : (baseOffset + ln.parentIndex)
+                if ln.firstChild >= 0 {
+                    ln.firstChild = baseOffset + ln.firstChild
+                }
+                if ln.nextSibling >= 0 {
+                    ln.nextSibling = baseOffset + ln.nextSibling
+                }
+                if canAppendNames {
+                    ln.nameOffset = UInt32(nameBaseOffset) &+ ln.nameOffset
+                } else {
+                    ln.nameOffset = 0
+                    ln.nameLengthAndFlags &= ~UInt16(CompactDiskNode.maxNameLength)
+                }
+                if !ln.isDirectory {
+                    ln.extId = extRemap[Int(ln.extId)]
+                }
+                rootArena.nodes.append(ln)
             }
 
             let subRoot = arena.nodes[0]
-            rootArena.nodes[0].children.append(baseOffset)
+            if rootFirstChild < 0 {
+                rootFirstChild = baseOffset
+            } else {
+                rootArena.nodes[Int(rootLastChild)].nextSibling = baseOffset
+            }
+            rootLastChild = baseOffset
+
             rootArena.nodes[0].size += subRoot.size
             rootArena.nodes[0].allocated += subRoot.allocated
-            rootArena.nodes[0].itemCount += subRoot.itemCount
-            rootArena.nodes[0].fileCount += subRoot.fileCount
-            rootArena.nodes[0].folderCount += subRoot.folderCount
+            rootArena.nodes[0].fileCount = UInt32(clamping: Int64(rootArena.nodes[0].fileCount) + Int64(subRoot.fileCount))
+            rootArena.nodes[0].folderCount = UInt32(clamping: Int64(rootArena.nodes[0].folderCount) + Int64(subRoot.folderCount))
 
             rootArena.totalIssues += arena.totalIssues
             if rootArena.issues.count < maxMergedIssues {
                 let remaining = maxMergedIssues - rootArena.issues.count
                 rootArena.issues.append(contentsOf: arena.issues.prefix(remaining))
             }
+
+            // Release worker node storage immediately to keep peak RSS minimal
+            arena.nodes.removeAll(keepingCapacity: false)
         }
+
+        rootArena.nodes[0].firstChild = rootFirstChild
 
         return DiskScanTree(
             rootPath: normalizedRoot,
-            nodes: rootArena.nodes,
+            compactNodes: rootArena.nodes,
+            namePool: rootArena.namePool,
             extensions: rootArena.extensions,
             issues: rootArena.issues,
             totalIssueCount: rootArena.totalIssues,
@@ -425,14 +473,14 @@ public final class DiskUsageScanner: Sendable {
         arena: SubtreeArena,
         ctx: SharedScanContext
     ) {
-        arena.nodes.append(DiskNodeRecord(
-            id: 0,
-            parentIndex: -1,
-            name: name,
+        let (subNameOff, subNameLen) = arena.appendName(name)
+        arena.nodes.append(CompactDiskNode(
+            parentIndex: CompactDiskNode.noNode,
+            nameOffset: subNameOff,
+            nameLength: subNameLen,
             isDirectory: true,
             size: 0,
             allocated: 0,
-            itemCount: 1,
             fileCount: 0,
             folderCount: 1,
             extId: 0,
@@ -448,6 +496,8 @@ public final class DiskUsageScanner: Sendable {
         var batchAlloc: Int64 = 0
         var batchIssues: Int = 0
 
+        let hasExcludes = !ctx.excludedPaths.isEmpty
+
         while let (dirIdx, dirPath) = dirStack.popLast() {
             if ctx.isCancelled() { break }
 
@@ -461,7 +511,8 @@ public final class DiskUsageScanner: Sendable {
             }
 
             let fd = dirfd(dir)
-            var childIndices: [Int] = []
+            var firstChild: Int32 = CompactDiskNode.noNode
+            var lastChild: Int32 = CompactDiskNode.noNode
 
             while let dent = readdir(dir) {
                 if ctx.isCancelled() { break }
@@ -471,17 +522,28 @@ public final class DiskUsageScanner: Sendable {
                     }
                 }
                 if entryName == "." || entryName == ".." { continue }
-                let childPath = joinPath(dirPath, entryName)
-                if ctx.excludedPaths.contains(childPath) { continue }
+
+                var cachedChildPath: String? = nil
+                if hasExcludes {
+                    let cp = joinPath(dirPath, entryName)
+                    if ctx.excludedPaths.contains(cp) { continue }
+                    cachedChildPath = cp
+                }
 
                 var st = stat()
-                let statRC = fd >= 0
-                    ? fstatat(fd, entryName, &st, AT_SYMLINK_NOFOLLOW)
-                    : lstat(childPath, &st)
+                let statRC: Int32
+                if fd >= 0 {
+                    statRC = fstatat(fd, entryName, &st, AT_SYMLINK_NOFOLLOW)
+                } else {
+                    let cp = cachedChildPath ?? joinPath(dirPath, entryName)
+                    cachedChildPath = cp
+                    statRC = lstat(cp, &st)
+                }
                 if statRC != 0 {
                     let err = errno
                     if err != ENOENT {
-                        arena.recordIssue(path: childPath, errCode: err)
+                        let cp = cachedChildPath ?? joinPath(dirPath, entryName)
+                        arena.recordIssue(path: cp, errCode: err)
                         batchIssues += 1
                     }
                     continue
@@ -490,46 +552,52 @@ public final class DiskUsageScanner: Sendable {
                 let mode = st.st_mode & S_IFMT
                 let mtime = TimeInterval(st.st_mtimespec.tv_sec)
                 let newId = arena.nodes.count
+                let newId32 = Int32(newId)
+                let (nameOff, nameLen) = arena.appendName(entryName)
 
                 if mode == S_IFDIR {
-                    arena.nodes.append(DiskNodeRecord(
-                        id: newId,
-                        parentIndex: dirIdx,
-                        name: entryName,
+                    arena.nodes.append(CompactDiskNode(
+                        parentIndex: Int32(dirIdx),
+                        nameOffset: nameOff,
+                        nameLength: nameLen,
                         isDirectory: true,
                         size: 0,
                         allocated: 0,
-                        itemCount: 1,
                         fileCount: 0,
                         folderCount: 1,
                         extId: 0,
                         modifiedAt: mtime
                     ))
-                    childIndices.append(newId)
-                    dirStack.append((newId, childPath))
+                    let cp = cachedChildPath ?? joinPath(dirPath, entryName)
+                    dirStack.append((newId, cp))
                     batchFolders += 1
                 } else {
                     let (fileSize, fileAlloc) = measureNonDirectory(st: st, ctx: ctx)
                     let ext = DiskScanTree.extractExtension(from: entryName)
                     let extId = arena.internExtension(ext)
-                    arena.nodes.append(DiskNodeRecord(
-                        id: newId,
-                        parentIndex: dirIdx,
-                        name: entryName,
+                    arena.nodes.append(CompactDiskNode(
+                        parentIndex: Int32(dirIdx),
+                        nameOffset: nameOff,
+                        nameLength: nameLen,
                         isDirectory: false,
                         size: fileSize,
                         allocated: fileAlloc,
-                        itemCount: 1,
                         fileCount: 1,
                         folderCount: 0,
                         extId: extId,
                         modifiedAt: mtime
                     ))
-                    childIndices.append(newId)
                     batchFiles += 1
                     batchBytes += fileSize
                     batchAlloc += fileAlloc
                 }
+
+                if firstChild < 0 {
+                    firstChild = newId32
+                } else {
+                    arena.nodes[Int(lastChild)].nextSibling = newId32
+                }
+                lastChild = newId32
 
                 if (batchFiles + batchFolders) >= 256 {
                     ctx.addBatchProgress(
@@ -548,7 +616,7 @@ public final class DiskUsageScanner: Sendable {
                 }
             }
             closedir(dir)
-            arena.nodes[dirIdx].children = childIndices
+            arena.nodes[dirIdx].firstChild = firstChild
         }
 
         if batchFiles > 0 || batchFolders > 0 || batchIssues > 0 {
@@ -567,13 +635,12 @@ public final class DiskUsageScanner: Sendable {
         if arena.nodes.count > 1 {
             for idx in stride(from: arena.nodes.count - 1, through: 1, by: -1) {
                 let node = arena.nodes[idx]
-                let p = node.parentIndex
+                let p = Int(node.parentIndex)
                 if p >= 0 && p < arena.nodes.count {
                     arena.nodes[p].size += node.size
                     arena.nodes[p].allocated += node.allocated
-                    arena.nodes[p].itemCount += node.itemCount
-                    arena.nodes[p].fileCount += node.fileCount
-                    arena.nodes[p].folderCount += node.folderCount
+                    arena.nodes[p].fileCount = UInt32(clamping: Int64(arena.nodes[p].fileCount) + Int64(node.fileCount))
+                    arena.nodes[p].folderCount = UInt32(clamping: Int64(arena.nodes[p].folderCount) + Int64(node.folderCount))
                 }
             }
         }

@@ -100,10 +100,54 @@ final class DiskUsageTests: XCTestCase {
         try Data(repeating: 0x99, count: 8_192).write(to: extraFile)
         try fm.removeItem(at: zipFile)
 
-        let archivesIdx = try XCTUnwrap(tree.rootNode.children.first { tree.nodes[$0].name == "Archives" })
+        let archivesIdx = try XCTUnwrap(tree.children(of: tree.rootIndex).first { tree.nodeName(at: $0) == "Archives" })
         let freshArchives = scanner.scan(rootPath: folderB.path, excludedPaths: [], maxConcurrency: 1)
         tree.replaceSubtree(at: archivesIdx, with: freshArchives)
-        XCTAssertEqual(tree.nodes[archivesIdx].size, 8_192 + 65_536) // single-subtree scan sees clip_link.mp4 alone
+        XCTAssertEqual(tree.nodeSummary(at: archivesIdx)?.size, 8_192 + 65_536) // single-subtree scan sees clip_link.mp4 alone
+    }
+
+    func testCompactNodeMemoryLayoutAndSlotReuse() throws {
+        // Verify 48-byte trivial compact node layout (no padding, no per-node String/Array allocations)
+        XCTAssertEqual(MemoryLayout<CompactDiskNode>.size, 48)
+        XCTAssertEqual(MemoryLayout<CompactDiskNode>.stride, 48)
+
+        let fm = FileManager.default
+        let rootDir = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("MinimalAD-CompactTest-\(UUID().uuidString)")
+        let subDir = rootDir.appendingPathComponent("SubFolder")
+        try fm.createDirectory(at: subDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: rootDir) }
+
+        for i in 0..<20 {
+            let file = subDir.appendingPathComponent("Document_\(i)_测试.txt")
+            try Data(repeating: UInt8(i), count: 1024).write(to: file)
+        }
+
+        let scanner = DiskUsageScanner()
+        let tree = scanner.scan(rootPath: rootDir.path, excludedPaths: [], maxConcurrency: 2)
+        let initialNodeCount = tree.nodeCount
+        XCTAssertEqual(initialNodeCount, 22) // root + SubFolder + 20 files
+
+        let subIdx = try XCTUnwrap(tree.children(of: tree.rootIndex).first { tree.nodeName(at: $0) == "SubFolder" })
+        let firstChild = try XCTUnwrap(tree.children(of: subIdx).first)
+        XCTAssertTrue(tree.isDescendant(firstChild, of: subIdx))
+        XCTAssertTrue(tree.isDescendant(firstChild, of: tree.rootIndex))
+        XCTAssertFalse(tree.isDescendant(subIdx, of: subIdx))
+
+        // Verify ASCII case-insensitive & Unicode search paths
+        XCTAssertTrue(tree.nameContainsLowercased(at: firstChild, lowercasedQuery: "document_"))
+        XCTAssertTrue(tree.nameContainsLowercased(at: firstChild, lowercasedQuery: "测试"))
+        XCTAssertFalse(tree.nameContainsLowercased(at: firstChild, lowercasedQuery: "nonexistent"))
+
+        // Repeatedly rescan the same folder: node slots must be reused instead of growing unboundedly
+        for _ in 0..<5 {
+            let fresh = scanner.scan(rootPath: subDir.path, excludedPaths: [], maxConcurrency: 1)
+            tree.replaceSubtree(at: subIdx, with: fresh)
+        }
+        XCTAssertEqual(tree.nodeCount, initialNodeCount)
+        XCTAssertEqual(tree.nodeSummary(at: subIdx)?.fileCount, 20)
+        XCTAssertEqual(tree.nodeSummary(at: subIdx)?.size, 20 * 1024)
+        XCTAssertEqual(tree.rootNode.size, 20 * 1024)
     }
 
     func testProtectedPathsAndSafeDeletion() throws {
