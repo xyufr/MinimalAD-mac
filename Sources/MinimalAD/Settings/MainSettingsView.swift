@@ -49,6 +49,7 @@ struct MainSettingsView: View {
                 tabButton(index: 1, title: store.t("TabScreenshot"), icon: "camera.viewfinder", pal: pal)
                 tabButton(index: 2, title: store.t("TabStartup"), icon: "power.circle", pal: pal)
                 tabButton(index: 3, title: store.t("TabCleanup"), icon: "sparkles", pal: pal)
+                tabButton(index: 4, title: store.t("TabDiskUsage"), icon: "internaldrive", pal: pal)
                 Spacer()
             }
             .padding(.horizontal, 16)
@@ -109,6 +110,16 @@ struct MainSettingsView: View {
                     .allowsHitTesting(selectedTab == 3)
                     .accessibilityHidden(selectedTab != 3)
                     .zIndex(selectedTab == 3 ? 1 : 0)
+                }
+
+                if isTabMounted(4) {
+                    DiskUsageSettingsView(store: store, model: store.diskUsageModel)
+                        .padding(12)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        .opacity(selectedTab == 4 ? 1 : 0)
+                        .allowsHitTesting(selectedTab == 4)
+                        .accessibilityHidden(selectedTab != 4)
+                        .zIndex(selectedTab == 4 ? 1 : 0)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

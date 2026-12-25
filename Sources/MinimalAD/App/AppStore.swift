@@ -24,6 +24,7 @@ public final class AppStore: ObservableObject {
     public let telemetry = TelemetryStore()
     public let startupModel = StartupViewModel()
     public let cleanupModel = CleanupViewModel()
+    public let diskUsageModel = DiskUsageViewModel()
 
     @Published public var config: AppConfig
     @Published public var selectedSettingsTab: Int = 0
