@@ -1,8 +1,8 @@
-# MinimalAD for macOS — 轻量级原生性能监控、截图标注与录屏工具 (v1.0.10)
+# MinimalAD for macOS — 轻量级原生性能监控、截图标注与录屏工具 (v1.0.11)
 
 [English](README.md) | **简体中文**
 
-**MinimalAD for macOS** 是 [MinimalAD](https://github.com/xyufr/MinimalAD)（已对齐至 **v1.0.10**）的原生 macOS 版本，基于 **Swift 6 + AppKit + SwiftUI + Darwin/Mach/IOKit/ScreenCaptureKit/AVFoundation/Vision/Security** 开发，聚焦于 **系统实时性能监控**、**截图标注与滚动长截屏**、**系统录屏**、**开机启动项管理** 与 **系统垃圾安全清理**。
+**MinimalAD for macOS** 是 [MinimalAD](https://github.com/xyufr/MinimalAD)（**v1.0.11**）的原生 macOS 版本，基于 **Swift 6 + AppKit + SwiftUI + Darwin/Mach/IOKit/ScreenCaptureKit/AVFoundation/Vision/Security** 开发，聚焦于 **系统实时性能监控**、**截图标注与滚动长截屏**、**系统录屏**、**开机启动项管理**、**系统垃圾安全清理** 与 **硬盘空间分析**。
 
 ![MinimalAD for macOS 界面预览](docs/images/minimalad-mac-overview.jpg)
 
@@ -25,6 +25,7 @@
 - **开机启动项 & 系统垃圾清理**：
   - **启动项**：扫描用户与系统 `LaunchAgents` / `LaunchDaemons`，原生通过 `Security.framework` 验证代码签名、标注提示事实、一键在访达中显示，并可安全启用/禁用当前用户启动项（不删除 plist）。
   - **垃圾清理**：只读扫描用户临时文件、应用缓存、旧日志、崩溃报告、Xcode DerivedData 与废纸篓；严格保留 24 小时内文件、整体保留活跃目录、不跟随符号链接，确认后再清理。
+  - **硬盘空间**：参考 DuckDisk 的双栏原生硬盘空间分析器，基于 POSIX 多线程扫描（兼容 APFS、自动排除重复挂载卷与硬链接去重），提供磁盘容量条、可排序可展开目录树、大文件列表与文件详情页（带返回列表与目录树定位）、文件类型占比统计，以及单条/批量移到废纸篓或永久删除。
 - **三种主题、三语界面 & 内置更新检查**：支持 **浅色（Light） / 暖阳（Sunny） / 深色（Dark）** 主题，**English / 简体中文 / Français** 三语即时切换，以及 GitHub Releases 版本检查。
 
 ---
