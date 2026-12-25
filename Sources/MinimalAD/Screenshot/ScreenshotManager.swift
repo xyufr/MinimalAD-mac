@@ -44,7 +44,10 @@ final class ScreenshotManager {
         isCapturing = true
 
         // Query active window before any delay or activation changes focus.
-        let activeWindowBounds = selectActiveWindow ? ScreenCaptureService.activeWindowGlobalBounds() : nil
+        // Skip auto-selecting a background window when capturing MinimalAD's own open menu.
+        let activeWindowBounds = (selectActiveWindow && !GlobalHotkeyManager.shared.isTrackingMenu)
+            ? ScreenCaptureService.activeWindowGlobalBounds()
+            : nil
 
         Task { @MainActor [weak self] in
             guard let self else { return }
@@ -56,6 +59,9 @@ final class ScreenshotManager {
 
             do {
                 let displays = try await ScreenCaptureService.captureAllDisplays()
+                // Dismiss any open MinimalAD menu AFTER capturing pixels so the menu appears in the screenshot
+                // and modal menu tracking exits cleanly before presenting overlays.
+                await GlobalHotkeyManager.shared.dismissActiveMenusIfNeeded()
                 let mouseLoc = NSEvent.mouseLocation
                 var controllers: [ScreenshotOverlayController] = []
                 let savedChoices = self.store.config.screenshotToolChoices
@@ -121,8 +127,10 @@ final class ScreenshotManager {
                     ctrl.show(makeKey: isCursorScreen || controllers.count == 1)
                 }
             } catch ScreenCaptureError.permissionDenied {
+                await GlobalHotkeyManager.shared.dismissActiveMenusIfNeeded()
                 self.showPermissionAlert()
             } catch {
+                await GlobalHotkeyManager.shared.dismissActiveMenusIfNeeded()
                 self.store.statusMessage = error.localizedDescription
             }
         }

@@ -48,6 +48,7 @@ public enum L10n {
         // Menu Bar & Context Menu
         "MenuScreenshot": "Take Screenshot",
         "MenuOpenDetail": "Performance Detail Panel",
+        "MenuOpenMainWindow": "Open Main Window",
         "MenuModeCompact": "Display Mode: Compact",
         "MenuModeStandard": "Display Mode: Standard (Bars)",
         "MenuModeGraph": "Display Mode: Graph (Sparkline)",
@@ -457,6 +458,7 @@ public enum L10n {
         // Menu Bar & Context Menu
         "MenuScreenshot": "截图",
         "MenuOpenDetail": "展开性能详细面板",
+        "MenuOpenMainWindow": "打开 App 主界面",
         "MenuModeCompact": "显示模式: Compact（紧凑数字）",
         "MenuModeStandard": "显示模式: Standard（数字与进度条）",
         "MenuModeGraph": "显示模式: Graph（数字与实时曲线）",
@@ -866,6 +868,7 @@ public enum L10n {
         // Menu Bar & Context Menu
         "MenuScreenshot": "Faire une capture d’écran",
         "MenuOpenDetail": "Panneau détaillé des performances",
+        "MenuOpenMainWindow": "Ouvrir la fenêtre principale",
         "MenuModeCompact": "Affichage : compact",
         "MenuModeStandard": "Affichage : standard (barres)",
         "MenuModeGraph": "Affichage : graphique (courbe)",

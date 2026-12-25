@@ -380,6 +380,10 @@ final class StatusBarController: NSObject {
         detailItem.target = self
         menu.addItem(detailItem)
 
+        let mainWindowItem = NSMenuItem(title: store.t("MenuOpenMainWindow"), action: #selector(menuOpenMainWindow), keyEquivalent: "")
+        mainWindowItem.target = self
+        menu.addItem(mainWindowItem)
+
         menu.addItem(.separator())
 
         let modeCompact = NSMenuItem(title: store.t("MenuModeCompact"), action: #selector(menuSetModeCompact), keyEquivalent: "")
@@ -436,6 +440,9 @@ final class StatusBarController: NSObject {
         quitItem.target = self
         menu.addItem(quitItem)
 
+        GlobalHotkeyManager.shared.beginTrackingMenu(menu)
+        defer { GlobalHotkeyManager.shared.endTrackingMenu(menu) }
+
         if let view {
             NSMenu.popUpContextMenu(menu, with: event, for: view)
         } else {
@@ -446,6 +453,7 @@ final class StatusBarController: NSObject {
     @objc private func menuTakeScreenshot() { onRequestScreenshot?() }
     @objc private func menuToggleRecording() { onRequestRecording?() }
     @objc private func menuOpenDetail() { toggleFlyout() }
+    @objc private func menuOpenMainWindow() { onRequestOpenSettings?(store.selectedSettingsTab) }
     @objc private func menuSetModeCompact() { store.updateConfig { $0.performance.displayMode = .compact } }
     @objc private func menuSetModeStandard() { store.updateConfig { $0.performance.displayMode = .standard } }
     @objc private func menuSetModeGraph() { store.updateConfig { $0.performance.displayMode = .graph } }

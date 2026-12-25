@@ -157,6 +157,7 @@ final class RecordingManager {
     private func chooseArea() async -> (areaPixels: PixelRect, displayInfo: RecordingDisplayInfo)? {
         do {
             let displays = try await ScreenCaptureService.captureAllDisplays()
+            await GlobalHotkeyManager.shared.dismissActiveMenusIfNeeded()
             let mouseLoc = NSEvent.mouseLocation
 
             return await withCheckedContinuation { continuation in
@@ -200,9 +201,11 @@ final class RecordingManager {
                 }
             }
         } catch ScreenCaptureError.permissionDenied {
+            await GlobalHotkeyManager.shared.dismissActiveMenusIfNeeded()
             showPermissionAlert()
             return nil
         } catch {
+            await GlobalHotkeyManager.shared.dismissActiveMenusIfNeeded()
             let msg = store.tf("RecordFailedFmt", error.localizedDescription)
             store.statusNotice = .raw(msg)
             return nil

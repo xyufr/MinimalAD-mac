@@ -110,6 +110,11 @@ public struct ScreenshotHotkeyConfig: Codable, Equatable, Sendable {
         return false
     }
 
+    public func matches(keyCode: UInt32, carbonModifiers: UInt32) -> Bool {
+        let relevantMask = Self.cmdFlag | Self.shiftFlag | Self.optionFlag | Self.controlFlag
+        return self.keyCode == keyCode && (self.carbonModifiers & relevantMask) == (carbonModifiers & relevantMask)
+    }
+
     public var displayText: String {
         var result = ""
         if (carbonModifiers & Self.controlFlag) != 0 { result += "⌃" }

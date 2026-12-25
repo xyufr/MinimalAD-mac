@@ -103,6 +103,14 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertEqual(ScreenshotHotkeyConfig.f1Preset.displayText, "F1")
         let bareA = ScreenshotHotkeyConfig(keyCode: 0, carbonModifiers: 0)
         XCTAssertFalse(bareA.isAllowed)
+
+        XCTAssertTrue(ScreenshotHotkeyConfig.f1Preset.matches(keyCode: 122, carbonModifiers: 0))
+        XCTAssertFalse(ScreenshotHotkeyConfig.f1Preset.matches(keyCode: 122, carbonModifiers: ScreenshotHotkeyConfig.cmdFlag))
+        XCTAssertTrue(ScreenshotHotkeyConfig.default.matches(
+            keyCode: 0,
+            carbonModifiers: ScreenshotHotkeyConfig.optionFlag | ScreenshotHotkeyConfig.cmdFlag
+        ))
+        XCTAssertFalse(ScreenshotHotkeyConfig.default.matches(keyCode: 0, carbonModifiers: ScreenshotHotkeyConfig.cmdFlag))
     }
 
     func testOcrTextChooseLanguageAndCleanLine() {
