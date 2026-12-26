@@ -54,17 +54,14 @@ jobs:
 
   package:
     needs: check
-    strategy:
-      matrix:
-        arch: [arm64, x86_64, universal]
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - run: rustup default stable
-      - run: scripts/package.sh ${{ matrix.arch }}
+      - run: scripts/package.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: package-${{ matrix.arch }}
+          name: package
           path: |
             target/package/MinimalAD-mac-*.dmg
             target/package/MinimalAD-mac-*.zip
@@ -79,8 +76,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          pattern: package-*
-          merge-multiple: true
+          name: package
           path: packages
       - name: The tag must match the version in Cargo.toml, which the updater compares
         run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml

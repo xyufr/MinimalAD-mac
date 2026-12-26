@@ -61,6 +61,5 @@ at that point (73–80 ms by its own clock); hotkeys follow right after.
 
 ## Not measured
 
-4K and 5K screenshots, 4K recording (no such display here), the 24-hour run, Intel hardware (the Intel build was only
-started under Rosetta), battery use, and scans with a cold cache except for a single first run (100,000 files: Rust
+4K and 5K screenshots, 4K recording (no such display here), the 24-hour run, battery use, and scans with a cold cache except for a single first run (100,000 files: Rust
 214 ms, Swift right after it 373 ms).

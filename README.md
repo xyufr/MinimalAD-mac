@@ -30,7 +30,7 @@
 
 ## Install & First Launch
 
-Download `MinimalAD-mac-*.dmg` from [GitHub Releases](https://github.com/xyufr/MinimalAD-mac/releases), open it, and drag **MinimalAD.app** into **Applications**.
+For Macs with **Apple silicon** and macOS 14 or later: download `MinimalAD-mac-arm64.dmg` from [GitHub Releases](https://github.com/xyufr/MinimalAD-mac/releases), open it, and drag **MinimalAD.app** into **Applications**.
 
 ### Opening a Downloaded App for the First Time
 
@@ -49,12 +49,12 @@ On first launch, macOS will show *"Apple could not verify "MinimalAD" is free of
 
 ## Build & Run
 
-Version 2 is written in Rust. It needs **macOS 14** or later, a current stable Rust and the Xcode command line tools.
+Version 2 is written in Rust. It needs a Mac with **Apple silicon**, **macOS 14** or later, a current stable Rust and the Xcode command line tools.
 
 ```bash
 cargo test --workspace                 # all tests; pictures of every page appear in target/ui
 ./scripts/build.sh                     # target/package/<arch>/MinimalAD.app for this Mac
-./scripts/package.sh                   # DMG and ZIP for arm64, x86_64 and universal, with SHA-256
+./scripts/package.sh                   # DMG and ZIP for Apple silicon, with SHA-256
 ./scripts/benchmark.sh                 # measurements, beside the Swift version if it is there
 ```
 

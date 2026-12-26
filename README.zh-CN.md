@@ -32,7 +32,7 @@
 
 ## 安装与首次打开
 
-从 [GitHub Releases](https://github.com/xyufr/MinimalAD-mac/releases) 下载 `MinimalAD-mac-*.dmg` 并打开，将 **MinimalAD.app** 拖入 **应用程序（Applications）** 文件夹。
+从 [GitHub Releases](https://github.com/xyufr/MinimalAD-mac/releases) 下载 `MinimalAD-mac-arm64.dmg`（仅支持 Apple 芯片，macOS 14 或更高版本） 并打开，将 **MinimalAD.app** 拖入 **应用程序（Applications）** 文件夹。
 
 ### 下载的应用首次打开
 
@@ -53,12 +53,12 @@
 
 ## 构建与运行
 
-2.0 版使用 Rust 编写。需要 **macOS 14 或更高版本**、最新稳定版 Rust 以及 Xcode 命令行工具。
+2.0 版使用 Rust 编写。需要 **Apple 芯片的 Mac**、**macOS 14 或更高版本**、最新稳定版 Rust 以及 Xcode 命令行工具。
 
 ```bash
 cargo test --workspace                 # 全部测试；各页面的截图会生成在 target/ui
 ./scripts/build.sh                     # 为本机生成 target/package/<架构>/MinimalAD.app
-./scripts/package.sh                   # 生成 arm64、x86_64、universal 的 DMG 与 ZIP 及 SHA-256
+./scripts/package.sh                   # 生成 Apple 芯片版的 DMG 与 ZIP 及 SHA-256
 ./scripts/benchmark.sh                 # 性能测量；若有 Swift 版则同时对比
 ```
 

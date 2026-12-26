@@ -6,9 +6,8 @@
 | `native_shell` (the real app with its own settings and invisible windows, all pages) | passed |
 | `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --check` | clean |
 | `swift test` of the original | 47 passed |
-| Builds for arm64, x86_64, universal; signature check of each app | passed |
+| Build for arm64, signature check of the app | passed |
 | Disk image | mounted, opened in Finder, layout checked by eye |
-| Intel build | starts under Rosetta |
 | Pages in 3 themes, 3 languages, 2 widths | drawn by the tests into `target/ui`, a sample checked by eye |
 
 ## Not tested by hand in the running app

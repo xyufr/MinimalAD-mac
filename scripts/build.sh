@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# Builds MinimalAD.app: scripts/build.sh [arm64|x86_64|universal]   (default: this Mac)
+# Builds MinimalAD.app: scripts/build.sh [arm64]
+# Releases are for Apple silicon only. x86_64 and universal still build, but are neither tested nor released.
 #
 #   SIGN_IDENTITY  code signing identity; without it the app gets an ad-hoc signature
 #   BUNDLE_ID      another bundle identifier, for test builds beside an installed copy
 #   OUT_DIR        where to put it; default target/package
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-arch="${1:-$(uname -m)}"
+arch="${1:-arm64}"
 out="${OUT_DIR:-target/package}/$arch"
 app="$out/MinimalAD.app"
 version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the downloads: scripts/package.sh [arm64] [x86_64] [universal]   (default: all three)
+# Builds the downloads: scripts/package.sh   (Apple silicon)
 # Result: target/package/MinimalAD-mac-<arch>.dmg and .zip, and SHA256SUMS.txt.
 #
 #   SIGN_IDENTITY   see build.sh; Apple only notarizes apps signed with a "Developer ID Application" certificate
@@ -9,7 +9,7 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 out="${OUT_DIR:-target/package}"
 archs=("$@")
-[[ ${#archs[@]} -gt 0 ]] || archs=(arm64 x86_64 universal)
+[[ ${#archs[@]} -gt 0 ]] || archs=(arm64)
 work="$(mktemp -d)"
 trap 'hdiutil detach -quiet "$work/mount" 2>/dev/null || true; rm -rf "$work"' EXIT
 
