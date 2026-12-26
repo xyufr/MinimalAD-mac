@@ -2,6 +2,11 @@ MinimalAD 1.1 is a new implementation in Rust. It replaces the Swift version and
 
 **Needs a Mac with Apple silicon and macOS 14 or later.** On an Intel Mac, stay with 1.0.11.
 
+### New in 1.1.3
+- The cleanup page says when macOS does not let it read the Trash, instead of showing 0 B, and opens the permission.
+- It leaves out categories in which there is nothing to free.
+- The sidebar only shows text when there is something to report.
+
 ### New in 1.1.2
 - Startup items of all users can be disabled and enabled in the app. macOS asks for an administrator password each time.
 - "Request Permission" always answers and says what to do when macOS does not ask.
@@ -18,11 +23,11 @@ MinimalAD 1.1 is a new implementation in Rust. It replaces the Swift version and
 - Disk scans are 1.8 to 2.4 times as fast, long screenshots about 2.5 times.
 - New: treemap in the disk page, "Follow system" theme, developer performance panel, installing updates from the app.
 
-Measured on one Mac mini M2 Pro, see [PERFORMANCE.md](https://github.com/xyufr/MinimalAD-mac/blob/v1.1.2/PERFORMANCE.md).
+Measured on one Mac mini M2 Pro, see [PERFORMANCE.md](https://github.com/xyufr/MinimalAD-mac/blob/v1.1.3/PERFORMANCE.md).
 
 ### Please note
 - Cleaning up moves files to the Trash. Only "Delete Permanently" in the disk page skips it, after asking.
-- 1.1 is a complete rewrite. Automatic tests pass, but many functions have had little use by hand so far: [what was tested](https://github.com/xyufr/MinimalAD-mac/blob/v1.1.2/docs/TESTING.md). Please [report problems](https://github.com/xyufr/MinimalAD-mac/issues). You can go back to 1.0.11 at any time.
+- 1.1 is a complete rewrite. Automatic tests pass, but many functions have had little use by hand so far: [what was tested](https://github.com/xyufr/MinimalAD-mac/blob/v1.1.3/docs/TESTING.md). Please [report problems](https://github.com/xyufr/MinimalAD-mac/issues). You can go back to 1.0.11 at any time.
 
 ### Install
 1. Quit the old version, open `MinimalAD-mac-arm64.dmg` and drag MinimalAD into Applications.

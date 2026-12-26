@@ -131,7 +131,6 @@
   "DiskReveal": "Afficher",
   "DiskScan": "Analyser",
   "DiskScanCancelledFmt": "Analyse arrêtée à %@ (%@ fichiers)",
-  "DiskScanDoneFmt": "Analysé %@ en %@s (%@ fichiers, %@)",
   "DiskScanIssues": "Problèmes",
   "DiskScanIssuesFmt": "Problèmes (%d)",
   "DiskScanIssuesHint": "Certains dossiers protégés de macOS nécessitent l’accès complet au disque dans Réglages Système.",
@@ -167,7 +166,6 @@
   "EditSelectAll": "Tout sélectionner",
   "EditUndo": "Annuler",
   "ExportFailedFmt": "Impossible d'enregistrer le fichier : %@",
-  "FooterReady": "Prêt. Toutes les données restent sur ce Mac.",
   "HeaderSubtitle": "Télémétrie native légère et annotations",
   "HotkeysSame": "Choisissez des raccourcis différents pour la capture et l’enregistrement d’écran.",
   "HotkeysTitle": "Raccourcis",
@@ -472,5 +470,8 @@
   "StartupAdminEnableFmt": "MinimalAD souhaite activer l’élément de démarrage « %@ ».",
   "StartupAdminWaitingFmt": "En attente d’un administrateur : %@",
   "StartupSwitchCanceledFmt": "Non modifié, authentification annulée : %@",
-  "ShotAxPermAlertMsg": "1. Ouvrez Réglages Système → Confidentialité et sécurité → Accessibilité et activez MinimalAD.\n(S’il est déjà activé, l’entrée vient d’une ancienne version : supprimez-la avec « − », puis ajoutez MinimalAD à nouveau.)\n\n2. Cliquez sur « Relancer MinimalAD »."
+  "ShotAxPermAlertMsg": "1. Ouvrez Réglages Système → Confidentialité et sécurité → Accessibilité et activez MinimalAD.\n(S’il est déjà activé, l’entrée vient d’une ancienne version : supprimez-la avec « − », puis ajoutez MinimalAD à nouveau.)\n\n2. Cliquez sur « Relancer MinimalAD ».",
+  "CleanupUnreadable": "Illisible",
+  "CleanupOpenPermission": "Autorisation…",
+  "CleanupUnreadableHint": "macOS ne laisse pas MinimalAD lire ce dossier, sa taille est donc inconnue. Pour l’afficher, autorisez l’accès complet au disque, puis relancez MinimalAD et l’analyse."
 }

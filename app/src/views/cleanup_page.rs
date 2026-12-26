@@ -6,6 +6,7 @@ use crate::{
 };
 use minimalad_cleaner::{Category, Findings};
 use minimalad_core::{fmt, K};
+use minimalad_platform_macos::permission::Permission;
 use minimalad_ui::{theme, Button, Rect, Role, Tone, Ui, Weight};
 
 const FILES_SHOWN: usize = 12;
@@ -40,7 +41,7 @@ pub fn draw(ui: &mut Ui<Action>, m: &Model, w: f64) -> f64 {
     let all = size(s.bytes(&Category::ALL));
     let summary = if busy {
         s.progress.clone()
-    } else if s.found.values().all(|f| f.files == 0) {
+    } else if s.found.values().all(|f| f.bytes == 0) {
         m.t(K::CleanupNothing).into()
     } else if chosen.is_empty() {
         m.lang().tf(K::CleanupFoundFmt, &[all.into()])
@@ -64,7 +65,7 @@ pub fn draw(ui: &mut Ui<Action>, m: &Model, w: f64) -> f64 {
         }
         r.take_top(GAP);
     }
-    for category in Category::ALL {
+    for category in Category::ALL.into_iter().filter(|&c| s.is_shown(c)) {
         r = row(ui, m, category, r);
     }
     r.y + 20.0 - GAP
@@ -94,7 +95,9 @@ fn row(ui: &mut Ui<Action>, m: &Model, category: Category, mut r: Rect) -> Rect 
     let (name, description, warning) = texts(category);
     let cleanable = s.is_cleanable(category);
     let open = s.open == Some(category) && found.is_some_and(|f| !f.candidates.is_empty());
-    let notes = found.map(|f| kept(m, f)).unwrap_or_default();
+    let locked = found.is_some_and(|f| !f.cancelled && f.is_unreadable());
+    let notes = found.filter(|_| !locked).map(|f| kept(m, f)).unwrap_or_default();
+    let warning = if locked { Some(K::CleanupUnreadableHint) } else { warning };
 
     let side = 128.0;
     let width = r.w - 24.0 - 30.0 - side;
@@ -103,7 +106,7 @@ fn row(ui: &mut Ui<Action>, m: &Model, category: Category, mut r: Rect) -> Rect 
     let listed = found.map_or(0, |f| f.candidates.len().min(FILES_SHOWN));
     let extra = if open { 12.0 + 20.0 * (listed + 1) as f64 } else { 0.0 };
     let height = 24.0 + 20.0 + (lines + warned) * 16.0 + if notes.is_empty() { 0.0 } else { 18.0 };
-    let card = r.take_top(height.max(70.0) + extra);
+    let card = r.take_top(height.max(if locked { 100.0 } else { 70.0 }) + extra);
     r.take_top(GAP - 4.0);
     let mut c = ui.card(card);
     let t = ui.t;
@@ -124,9 +127,20 @@ fn row(ui: &mut Ui<Action>, m: &Model, category: Category, mut r: Rect) -> Rect 
     let full = c;
     let mut numbers = c.take_right(side);
     let known = found.filter(|f| !f.cancelled);
-    let text = known.map_or("—".into(), |f| size(f.bytes));
+    let text = match known {
+        _ if locked => m.t(K::CleanupUnreadable).into(),
+        Some(f) => size(f.bytes),
+        None => "—".into(),
+    };
     ui.p.text(&text, numbers.take_top(20.0), theme::heading().digits(), t.text, 1.0);
-    if let Some(f) = known {
+    if locked {
+        numbers.take_top(4.0);
+        let style = Button { text: m.t(K::CleanupOpenPermission), tone: Tone::Primary, ..Default::default() };
+        let mut line = numbers.take_top(26.0);
+        let w = ui.button_width(&style).min(line.w);
+        let settings = Action::PermissionSettings(Permission::FullDiskAccess);
+        ui.button(line.take_right(w).inset(0.0, 1.0), style, settings);
+    } else if let Some(f) = known {
         let text = m.lang().tf(K::CleanupFilesFmt, &[count(f.files).into()]);
         ui.p.text(&text, numbers.take_top(16.0), theme::caption(), t.text2, 1.0);
     }

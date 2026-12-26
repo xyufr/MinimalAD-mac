@@ -72,7 +72,13 @@ impl State {
 
     /// The Trash itself is emptied in Finder, which asks first.
     pub fn is_cleanable(&self, c: Category) -> bool {
-        c != Category::Trash && self.found.get(&c).is_some_and(|f| !f.cancelled && f.files > 0)
+        c != Category::Trash && self.found.get(&c).is_some_and(|f| !f.cancelled && f.bytes > 0)
+    }
+
+    /// Categories without anything to free are left out, and `is_cleanable` never takes what is not shown.
+    /// Those of unknown size stay: not scanned yet, stopped, or not readable.
+    pub fn is_shown(&self, c: Category) -> bool {
+        self.found.get(&c).is_none_or(|f| f.bytes > 0 || f.cancelled || f.is_unreadable())
     }
 
     pub fn chosen(&self) -> Vec<Category> {
@@ -315,4 +321,25 @@ fn move_category(c: Category, seen: &Findings, cancel: &AtomicBool, lang: Lang) 
     }
     moved.kept = seen.files.saturating_sub(moved.files);
     moved
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_categories_are_neither_shown_nor_cleaned() {
+        let mut s = State::default();
+        assert!(Category::ALL.into_iter().all(|c| s.is_shown(c)), "nothing is known before the scan");
+        let add = |s: &mut State, c, f| s.found.insert(c, f);
+        add(&mut s, Category::Temp, Findings { recent: 5, denied: 2, ..Default::default() });
+        add(&mut s, Category::Caches, Findings { files: 3, bytes: 10, ..Default::default() });
+        // A file without content: selected by default, but it must not be removed unseen.
+        add(&mut s, Category::Logs, Findings { files: 1, ..Default::default() });
+        add(&mut s, Category::DerivedData, Findings { cancelled: true, ..Default::default() });
+        add(&mut s, Category::Trash, Findings { denied: 1, locked: true, ..Default::default() });
+        let shown: Vec<_> = Category::ALL.into_iter().filter(|&c| s.is_shown(c)).collect();
+        assert_eq!(shown, [Category::Caches, Category::CrashReports, Category::DerivedData, Category::Trash]);
+        assert_eq!(s.chosen(), [Category::Caches]);
+    }
 }

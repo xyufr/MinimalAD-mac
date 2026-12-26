@@ -97,6 +97,15 @@ pub struct Findings {
     pub denied: u64,
     pub links: u64,
     pub cancelled: bool,
+    /// A whole folder of the category could not be opened, so its size is not known.
+    pub locked: bool,
+}
+
+impl Findings {
+    /// Nothing is known, which is not the same as nothing being there.
+    pub fn is_unreadable(&self) -> bool {
+        self.locked && self.files == 0
+    }
 }
 
 /// What may be removed: the candidates of a fresh scan that the user has already seen, and that are still the same
@@ -138,7 +147,10 @@ impl Scan<'_> {
         }
         let cutoff = self.now - root.min_age;
         let excluded = |name: &OsStr| root.exclude.iter().any(|e| name == *e);
-        for entry in open(&root.path, found).into_iter().flatten() {
+        let denied = found.denied;
+        let entries = open(&root.path, found);
+        found.locked |= found.denied > denied;
+        for entry in entries.into_iter().flatten() {
             let Some((entry, meta)) = read(entry, found) else { continue };
             if self.cancel.load(Relaxed) {
                 return;
@@ -316,6 +328,32 @@ mod tests {
         assert_eq!(not_mine.run(std::slice::from_ref(&root)).candidates, []);
         root.path = dir.join("link");
         assert_eq!(not_mine.run(&[root]).candidates, []);
+    }
+
+    #[test]
+    fn a_locked_folder_is_not_an_empty_one() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = std::env::temp_dir().join(format!("minimalad-test-locked-{}", std::process::id()));
+        for d in ["locked", "empty", "used"] {
+            fs::create_dir_all(base.join(d)).unwrap();
+        }
+        for d in ["locked", "used"] {
+            fs::write(base.join(d).join("file"), "x").unwrap();
+        }
+        let mode = |m| fs::set_permissions(base.join("locked"), fs::Permissions::from_mode(m)).unwrap();
+        let uid = fs::metadata(&base).unwrap().uid();
+        let scan = Scan { now: i64::MAX / 2, uid, open_files: &HashSet::new(), cancel: &AtomicBool::new(false) };
+        let root = |d: &str| Root { path: base.join(d), min_age: 0, together: false, exclude: &[], own_only: true };
+        mode(0);
+        let locked = scan.run(&[root("locked")]);
+        let both = scan.run(&[root("locked"), root("used")]);
+        mode(0o700);
+        assert!(locked.is_unreadable() && locked.denied == 1);
+        assert!(both.locked && both.files == 1 && !both.is_unreadable(), "what is known is shown");
+        for d in ["empty", "missing", "locked"] {
+            assert!(!scan.run(&[root(d)]).is_unreadable(), "{d}");
+        }
+        fs::remove_dir_all(base).unwrap();
     }
 
     #[test]

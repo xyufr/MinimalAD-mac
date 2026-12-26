@@ -75,7 +75,9 @@ fn fill_tools(m: &mut Model) {
         let candidates: Vec<_> = (0..n).map(item).collect();
         let bytes = candidates.iter().map(|c| c.bytes).sum();
         let found = Findings { candidates, files: n * 3, bytes, recent: 12, in_use: n, ..Default::default() };
-        m.clean.found.insert(c, found);
+        // As without Full Disk Access.
+        let locked = Findings { denied: 1, locked: true, ..Default::default() };
+        m.clean.found.insert(c, if c == Category::Trash { locked } else { found });
     }
     m.clean.open = Some(Category::Logs);
     let home = minimalad_config::home();

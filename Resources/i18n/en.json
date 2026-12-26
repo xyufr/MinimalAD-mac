@@ -131,7 +131,6 @@
   "DiskReveal": "Reveal",
   "DiskScan": "Scan",
   "DiskScanCancelledFmt": "Scan stopped at %@ (%@ files)",
-  "DiskScanDoneFmt": "Scanned %@ in %@s (%@ files, %@)",
   "DiskScanIssues": "Scan Issues",
   "DiskScanIssuesFmt": "Scan Issues (%d)",
   "DiskScanIssuesHint": "Some protected macOS folders require Full Disk Access in System Settings to measure accurately.",
@@ -167,7 +166,6 @@
   "EditSelectAll": "Select All",
   "EditUndo": "Undo",
   "ExportFailedFmt": "Could not save the file: %@",
-  "FooterReady": "Ready. All data stays on this Mac.",
   "HeaderSubtitle": "Lightweight native telemetry & annotation",
   "HotkeysSame": "Choose different shortcuts for screenshots and recordings.",
   "HotkeysTitle": "Shortcuts",
@@ -472,5 +470,8 @@
   "StartupAdminEnableFmt": "MinimalAD wants to enable the startup item “%@”.",
   "StartupAdminWaitingFmt": "Waiting for an administrator: %@",
   "StartupSwitchCanceledFmt": "Not changed, authentication was cancelled: %@",
-  "ShotAxPermAlertMsg": "1. Open System Settings → Privacy & Security → Accessibility and turn ON the toggle for MinimalAD.\n(If it is already on, it belongs to an older version: select it, click '−' to remove it, then add MinimalAD again.)\n\n2. Click \"Relaunch MinimalAD\"."
+  "ShotAxPermAlertMsg": "1. Open System Settings → Privacy & Security → Accessibility and turn ON the toggle for MinimalAD.\n(If it is already on, it belongs to an older version: select it, click '−' to remove it, then add MinimalAD again.)\n\n2. Click \"Relaunch MinimalAD\".",
+  "CleanupUnreadable": "Not readable",
+  "CleanupOpenPermission": "Permission…",
+  "CleanupUnreadableHint": "macOS does not let MinimalAD read this folder, so its size is unknown. To see it, allow Full Disk Access, then restart MinimalAD and scan again."
 }

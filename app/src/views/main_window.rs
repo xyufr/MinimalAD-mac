@@ -28,9 +28,8 @@ pub fn sidebar(ui: &mut Ui<Action>, m: &Model, (w, h): (f64, f64)) {
         inner.take_left(8.0);
         ui.p.text(m.t(key), inner, theme::strong(), color, 0.0);
     }
-    let status = if m.status.is_empty() { m.t(K::FooterReady) } else { &m.status };
     r.take_top(10.0);
-    ui.paragraph(r.x + 2.0, r.y, r.w - 4.0, status, theme::caption(), t.text2);
+    ui.paragraph(r.x + 2.0, r.y, r.w - 4.0, &m.status, theme::caption(), t.text2);
     updates(ui, m, Rect::new(12.0, h - 214.0, w - 24.0, 60.0));
 
     let mut b = Rect::new(12.0, h - 142.0, w - 24.0, 130.0);

@@ -131,7 +131,6 @@
   "DiskReveal": "访达显示",
   "DiskScan": "开始扫描",
   "DiskScanCancelledFmt": "扫描已停止：%@（已扫 %@ 个文件）",
-  "DiskScanDoneFmt": "扫描完成：%@，用时 %@ 秒（%@ 个文件，%@）",
   "DiskScanIssues": "扫描问题",
   "DiskScanIssuesFmt": "扫描问题 (%d)",
   "DiskScanIssuesHint": "部分受保护的 macOS 目录需要在系统设置中开启「完全磁盘访问权限」才能准确统计。",
@@ -167,7 +166,6 @@
   "EditSelectAll": "全选",
   "EditUndo": "撤销",
   "ExportFailedFmt": "无法保存文件：%@",
-  "FooterReady": "就绪。所有数据仅保存在本机。",
   "HeaderSubtitle": "原生轻量级性能监控与截图标注",
   "HotkeysSame": "截图和录屏不能使用相同的快捷键。",
   "HotkeysTitle": "快捷键",
@@ -472,5 +470,8 @@
   "StartupAdminEnableFmt": "MinimalAD 想要启用启动项“%@”。",
   "StartupAdminWaitingFmt": "正在等待管理员授权：%@",
   "StartupSwitchCanceledFmt": "未更改，已取消管理员授权：%@",
-  "ShotAxPermAlertMsg": "1. 打开“系统设置 → 隐私与安全性 → 辅助功能”，打开 MinimalAD 的开关。\n（如果开关已经打开，那是旧版本留下的记录：请选中它，点“−”移除，再重新添加 MinimalAD。）\n\n2. 点击“重启 MinimalAD”。"
+  "ShotAxPermAlertMsg": "1. 打开“系统设置 → 隐私与安全性 → 辅助功能”，打开 MinimalAD 的开关。\n（如果开关已经打开，那是旧版本留下的记录：请选中它，点“−”移除，再重新添加 MinimalAD。）\n\n2. 点击“重启 MinimalAD”。",
+  "CleanupUnreadable": "无法读取",
+  "CleanupOpenPermission": "权限设置…",
+  "CleanupUnreadableHint": "macOS 不允许 MinimalAD 读取这个文件夹，所以大小未知。如需显示，请授予“完全磁盘访问权限”，然后重启 MinimalAD 并重新扫描。"
 }

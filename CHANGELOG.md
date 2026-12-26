@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.3 – 2026-12-26
+
+### Fixed
+- The cleanup page showed 0 B for the Trash when macOS did not let it look inside. It now says so and opens the
+  permission in System Settings.
+
+### Better
+- The cleanup page leaves out categories in which there is nothing to free.
+- The sidebar no longer repeats the result of a disk scan, and shows no text when there is nothing to report.
+
 ## 1.1.2 – 2026-12-26
 
 ### New

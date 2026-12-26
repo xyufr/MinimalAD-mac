@@ -616,12 +616,11 @@ impl App {
             }
             Ok(tree) => {
                 let count = fmt::grouped(i64::from(tree.root().files));
-                let size = fmt::file_size(weight(&tree, Tree::ROOT));
+                // The page itself shows the result of a complete scan.
                 m.status = if tree.cancelled {
                     m.lang().tf(K::DiskScanCancelledFmt, &[path.into(), count.into()])
                 } else {
-                    let seconds = format!("{:.1}", tree.seconds);
-                    m.lang().tf(K::DiskScanDoneFmt, &[path.into(), seconds.into(), count.into(), size.into()])
+                    String::new()
                 };
                 match folder {
                     // A part of a folder must not replace the whole.

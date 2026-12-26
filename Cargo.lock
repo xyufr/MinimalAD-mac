@@ -177,7 +177,7 @@ checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
 name = "minimalad"
-version = "1.1.2"
+version = "1.1.3"
 dependencies = [
  "block2",
  "dispatch2",
@@ -205,7 +205,7 @@ dependencies = [
 
 [[package]]
 name = "minimalad-benchmarks"
-version = "1.1.2"
+version = "1.1.3"
 dependencies = [
  "libc",
  "minimalad-capture",
@@ -221,7 +221,7 @@ dependencies = [
 
 [[package]]
 name = "minimalad-capture"
-version = "1.1.2"
+version = "1.1.3"
 dependencies = [
  "flate2",
  "minimalad-core",
@@ -230,11 +230,11 @@ dependencies = [
 
 [[package]]
 name = "minimalad-cleaner"
-version = "1.1.2"
+version = "1.1.3"
 
 [[package]]
 name = "minimalad-config"
-version = "1.1.2"
+version = "1.1.3"
 dependencies = [
  "minimalad-core",
  "serde",
@@ -243,7 +243,7 @@ dependencies = [
 
 [[package]]
 name = "minimalad-core"
-version = "1.1.2"
+version = "1.1.3"
 dependencies = [
  "libc",
  "serde",
@@ -252,7 +252,7 @@ dependencies = [
 
 [[package]]
 name = "minimalad-disk"
-version = "1.1.2"
+version = "1.1.3"
 dependencies = [
  "libc",
  "rayon",
@@ -260,7 +260,7 @@ dependencies = [
 
 [[package]]
 name = "minimalad-image-editor"
-version = "1.1.2"
+version = "1.1.3"
 dependencies = [
  "flate2",
  "minimalad-config",
@@ -270,7 +270,7 @@ dependencies = [
 
 [[package]]
 name = "minimalad-monitor"
-version = "1.1.2"
+version = "1.1.3"
 dependencies = [
  "minimalad-config",
  "minimalad-core",
@@ -280,11 +280,11 @@ dependencies = [
 
 [[package]]
 name = "minimalad-ocr"
-version = "1.1.2"
+version = "1.1.3"
 
 [[package]]
 name = "minimalad-platform-macos"
-version = "1.1.2"
+version = "1.1.3"
 dependencies = [
  "block2",
  "dispatch2",
@@ -315,7 +315,7 @@ dependencies = [
 
 [[package]]
 name = "minimalad-recorder"
-version = "1.1.2"
+version = "1.1.3"
 dependencies = [
  "minimalad-config",
  "minimalad-core",
@@ -323,7 +323,7 @@ dependencies = [
 
 [[package]]
 name = "minimalad-renderer"
-version = "1.1.2"
+version = "1.1.3"
 dependencies = [
  "objc2",
  "objc2-app-kit",
@@ -335,7 +335,7 @@ dependencies = [
 
 [[package]]
 name = "minimalad-startup"
-version = "1.1.2"
+version = "1.1.3"
 dependencies = [
  "libc",
  "plist",
@@ -343,7 +343,7 @@ dependencies = [
 
 [[package]]
 name = "minimalad-ui"
-version = "1.1.2"
+version = "1.1.3"
 dependencies = [
  "minimalad-config",
  "minimalad-renderer",
@@ -355,7 +355,7 @@ dependencies = [
 
 [[package]]
 name = "minimalad-updater"
-version = "1.1.2"
+version = "1.1.3"
 dependencies = [
  "libc",
  "minimalad-core",
