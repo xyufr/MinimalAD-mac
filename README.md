@@ -1,4 +1,4 @@
-# MinimalAD for macOS — Lightweight Native Performance Monitor, Screenshot & Screen Recording Tool (v2)
+# MinimalAD for macOS — Lightweight Native Performance Monitor, Screenshot & Screen Recording Tool (v1.1)
 
 **English** | [简体中文](README.zh-CN.md)
 
@@ -49,7 +49,7 @@ On first launch, macOS will show *"Apple could not verify "MinimalAD" is free of
 
 ## Build & Run
 
-Version 2 is written in Rust. It needs a Mac with **Apple silicon**, **macOS 14** or later, a current stable Rust and the Xcode command line tools.
+Version 1.1 is written in Rust. It needs a Mac with **Apple silicon**, **macOS 14** or later, a current stable Rust and the Xcode command line tools.
 
 ```bash
 cargo test --workspace                 # all tests; pictures of every page appear in target/ui

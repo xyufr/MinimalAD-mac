@@ -18,7 +18,7 @@ Automatic tests cover the logic of most of these, but nobody has clicked through
 - a complete screenshot from hotkey to saved file, pinning, the text recognition window
 - scrolling capture on a real page, the recording controls (the recorder itself is measured in the benchmark)
 - moving real files to the Trash from the disk and cleanup pages, switching startup items
-- an update from GitHub: there is no 2.x release yet, installation and rollback are tested with local files
+- an update from GitHub: it needs a release newer than 1.1; installation and rollback are tested with local files
 - several displays, Retina displays, macOS 14 and 15, VoiceOver
 - the GitHub workflow has not run yet
 - signing with a Developer ID and notarization: no certificate was available

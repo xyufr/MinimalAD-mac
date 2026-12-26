@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.0.0 – not released yet
+## 1.1.0 – 2026-12-26
 
 MinimalAD is now written in Rust, with the features of 1.0.11 except permanent deletion (see MIGRATION.md).
 

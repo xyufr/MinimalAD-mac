@@ -3,7 +3,7 @@ name: Release macOS App
 on:
   push:
     tags:
-      - 'v1*' # version 2 and later: rust.yml
+      - 'v1.0.*' # the Swift version; 1.1 and later: rust.yml
   workflow_dispatch:
 
 permissions:

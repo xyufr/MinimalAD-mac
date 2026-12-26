@@ -49,7 +49,7 @@ at that point (73–80 ms by its own clock); hotkeys follow right after.
   test on the same day showed 28–36 MB. The difference is in macOS: in the later runs Core Animation drew the pages on
   the GPU, which keeps Metal data (8 MB) and color conversion tables (9 MB) in the process. An older build showed the
   same higher numbers at that time, so no change in this app caused it. What makes macOS switch is not known.
-- A copy of version 1 that had been in use for a long time had 80–83 MB. The Rust version has not run that long, so this
+- A copy of version 1.0 that had been in use for a long time had 80–83 MB. The Rust version has not run that long, so this
   is no comparison.
 
 ## What limits the rest

@@ -1,12 +1,12 @@
 # Architecture
 
-MinimalAD 2 is a Cargo workspace. Crates without "macOS" in the last column contain no macOS API and could be used by a
+MinimalAD 1.1 is a Cargo workspace. Crates without "macOS" in the last column contain no macOS API and could be used by a
 Windows version.
 
 | Crate | What it does | macOS |
 |---|---|---|
 | `minimalad-core` | versions, number formats, geometry, hotkeys, texts in three languages | |
-| `minimalad-config` | settings, compatible with the `config.json` of version 1, crash-safe writing | |
+| `minimalad-config` | settings, compatible with the `config.json` of version 1.0, crash-safe writing | |
 | `minimalad-monitor` | samples, history ring buffers, CPU alerts, CSV, developer diagnostics | |
 | `minimalad-capture` | joining scrolled frames into one picture, control of automatic scrolling | |
 | `minimalad-image-editor` | annotation editor with undo, redaction, PNG/BMP/PDF encoders | |

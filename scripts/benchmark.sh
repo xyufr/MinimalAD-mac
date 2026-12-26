@@ -4,7 +4,7 @@
 #   scripts/benchmark.sh                 all short scenarios (about 3 minutes)
 #   scripts/benchmark.sh launch idle     only these: launch telemetry disk stitch shot ocr record idle
 #   IDLE_SECONDS=600                     length of the idle scenario (default 60)
-#   SWIFT_APP=/path/MinimalAD.app        the original app (default /Applications/MinimalAD.app, if it is version 1)
+#   SWIFT_APP=/path/MinimalAD.app        the original app (default /Applications/MinimalAD.app, if it is version 1.0)
 #   BENCH_DIR=/path                      for test files and builds (default target/benchmark); 1.1 million files
 #
 # Both apps run with settings of their own in BENCH_DIR, so an installed copy and its settings are not touched.
@@ -32,7 +32,7 @@ if [[ -f Package.swift ]] && command -v swift >/dev/null; then
     swift="$dir/swift/release/SwiftBaseline"
 fi
 version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$swift_app/Contents/Info.plist" 2>/dev/null || true)"
-[[ "$version" == 1.* ]] || swift_app=""
+[[ "$version" == 1.0.* ]] || swift_app=""
 
 config="$dir/rust-config" home="$dir/swift-home"
 cargo run --quiet --release -p minimalad-config --example devconfig "$config" >/dev/null

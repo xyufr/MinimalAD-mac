@@ -1,7 +1,7 @@
-# From Swift (1.0.11) to Rust (2.0.0)
+# From Swift (1.0.11) to Rust (1.1.0)
 
 The Swift sources stay in `Sources/` as the baseline for benchmarks. Nothing in them was changed.
-Settings of version 1 are read as they are; both versions use the same `config.json` and bundle identifier.
+Settings of version 1.0 are read as they are; both versions use the same `config.json` and bundle identifier.
 
 | Feature | Swift | Rust | Notes |
 |---|---|---|---|
@@ -27,8 +27,8 @@ Settings of version 1 are read as they are; both versions use the same `config.j
 
 ## Differences you may notice
 
-- **Removal always goes to the Trash.** Version 1 also had "Permanent Delete" in the disk page and emptied categories
-  directly. **Permanent deletion is not in version 2**; empty the Trash in Finder instead.
+- **Removal always goes to the Trash.** Version 1.0 also had "Permanent Delete" in the disk page and emptied categories
+  directly. **Permanent deletion is not in version 1.1**; empty the Trash in Finder instead.
 - **Startup items of all users** cannot be removed inside the app. It shows the file in Finder, which asks for an
   administrator itself, so MinimalAD never handles a password.
 - The list "other files in this folder" in the file details is replaced by "Show in tree".

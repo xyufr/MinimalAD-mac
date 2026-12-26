@@ -1,6 +1,6 @@
 # Security review
 
-Reviewed for 2.0.0 by reading the code and with the tests named below. No outside party has reviewed it.
+Reviewed for 1.1.0 by reading the code and with the tests named below. No outside party has reviewed it.
 
 | Topic | How it is handled | Test |
 |---|---|---|

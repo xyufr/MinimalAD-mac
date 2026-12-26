@@ -1,4 +1,4 @@
-# MinimalAD for macOS — 轻量级原生性能监控、截图标注与录屏工具 (v2)
+# MinimalAD for macOS — 轻量级原生性能监控、截图标注与录屏工具 (v1.1)
 
 [English](README.md) | **简体中文**
 
@@ -53,7 +53,7 @@
 
 ## 构建与运行
 
-2.0 版使用 Rust 编写。需要 **Apple 芯片的 Mac**、**macOS 14 或更高版本**、最新稳定版 Rust 以及 Xcode 命令行工具。
+1.1 版使用 Rust 编写。需要 **Apple 芯片的 Mac**、**macOS 14 或更高版本**、最新稳定版 Rust 以及 Xcode 命令行工具。
 
 ```bash
 cargo test --workspace                 # 全部测试；各页面的截图会生成在 target/ui
