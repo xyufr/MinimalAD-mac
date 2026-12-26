@@ -574,7 +574,7 @@ impl App {
             }
             Action::LoginItem(on) => {
                 if let Err(e) = login::set_enabled(on) {
-                    self.say(K::LoginItemFailedFmt, &e);
+                    self.fail(K::LoginItemFailedFmt, &e);
                 }
                 self.model.borrow_mut().login_item = login::is_enabled();
                 self.redraw_all();
@@ -634,7 +634,7 @@ impl App {
         // These only change what a page shows; there is nothing to save.
         if !Model::is_transient(action) {
             if let Err(e) = self.store.save(&self.model.borrow().config) {
-                self.say(K::SettingsSaveFailedFmt, &e.to_string());
+                self.fail(K::SettingsSaveFailedFmt, &e.to_string());
             }
             if matches!(action, Action::Enable(_) | Action::Interval(_) | Action::RestoreDefaults) {
                 self.start_timer();
@@ -1088,7 +1088,7 @@ impl App {
     pub(crate) fn save_settings(&self) {
         let saved = self.store.save(&self.model.borrow().config);
         if let Err(e) = saved {
-            self.say(K::SettingsSaveFailedFmt, &e.to_string());
+            self.fail(K::SettingsSaveFailedFmt, &e.to_string());
         }
     }
 
@@ -1132,14 +1132,19 @@ impl App {
 }
 
 impl App {
-    /// Shows a message with one detail in the sidebar.
-    pub(crate) fn say(&self, key: K, detail: &str) {
-        let mut m = self.model.borrow_mut();
-        m.status = m.lang().tf(key, &[detail.into()]);
-        drop(m);
-        if let Some(main) = &*self.main.borrow() {
-            main.sidebar.redraw();
-        }
+    /// Tells what did not work. Success needs no words. The dialog waits until the current event is done.
+    pub(crate) fn fail(&self, key: K, detail: &str) {
+        let text = self.model.borrow().lang().tf(key, &[detail.into()]);
+        self.fail_with(text);
+    }
+
+    pub(crate) fn fail_with(&self, text: String) {
+        self.later(move || {
+            if let Some(app) = app() {
+                let close = app.model.borrow().t(K::ShotClose);
+                dialog::ask(app.mtm, "MinimalAD", &text, &[close], false);
+            }
+        });
     }
 
     fn read_permissions(&self) {
@@ -1203,7 +1208,7 @@ impl App {
         let saved = self.store.save(&m.config);
         drop(m);
         if let Err(e) = saved {
-            self.say(K::SettingsSaveFailedFmt, &e.to_string());
+            self.fail(K::SettingsSaveFailedFmt, &e.to_string());
         }
         self.redraw_all();
     }
@@ -1220,7 +1225,7 @@ impl App {
         let Some(path) = dialog::choose_folder(self.mtm, title, &start) else { return };
         let text = path.to_string_lossy().into_owned();
         if !save_folder::is_writable(&path) {
-            return self.say(K::SaveFolderNotWritableFmt, &text);
+            return self.fail(K::SaveFolderNotWritableFmt, &text);
         }
         let mut m = self.model.borrow_mut();
         let stored = save_folder::for_storage(&text);
@@ -1231,7 +1236,7 @@ impl App {
         let saved = self.store.save(&m.config);
         drop(m);
         if let Err(e) = saved {
-            self.say(K::SettingsSaveFailedFmt, &e.to_string());
+            self.fail(K::SettingsSaveFailedFmt, &e.to_string());
         }
         self.redraw_all();
     }
@@ -1240,9 +1245,8 @@ impl App {
         let title = self.model.borrow().t(K::PerfExportCsvTitle);
         let name = format!("{name}_{}.{extension}", time::local_stamp(time::now()));
         let Some(path) = dialog::save(self.mtm, title, &name, &save_folder::desktop(), &[extension]) else { return };
-        match minimalad_config::write_atomic(&path, text.as_bytes()) {
-            Ok(()) => self.say(K::PerfExportedCsvFmt, &path.to_string_lossy()),
-            Err(e) => self.say(K::ExportFailedFmt, &e.to_string()),
+        if let Err(e) = minimalad_config::write_atomic(&path, text.as_bytes()) {
+            self.fail(K::ExportFailedFmt, &e.to_string());
         }
     }
 

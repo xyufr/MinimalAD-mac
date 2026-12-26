@@ -232,8 +232,8 @@ fn run(w: &Rc<Window>, act: Act) {
                     picture::copy_png(&png);
                 }
                 (None, Err(e)) => eprintln!("MinimalAD: {e}"),
-                (Some(path), result) => {
-                    super::saved(&path, result.map(|_| ()));
+                (Some(_), result) => {
+                    super::saved(result.map(|_| ()));
                     if let Some(w) = w.filter(|_| ok) {
                         w.window.close();
                     }

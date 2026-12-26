@@ -125,7 +125,6 @@ pub struct Model {
     pub pinned: bool,
     pub tab: Tab,
     /// The last thing that happened, shown in the sidebar.
-    pub status: String,
     pub update: Update,
     pub login_item: bool,
     /// A video is being written.
@@ -158,7 +157,6 @@ impl Model {
             top: TopBy::Cpu,
             pinned: false,
             tab: Tab::default(),
-            status: String::new(),
             update: Update::default(),
             login_item: false,
             recording: false,

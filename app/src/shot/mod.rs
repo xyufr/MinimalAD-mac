@@ -26,7 +26,7 @@ use objc2_app_kit::*;
 use objc2_core_foundation::CGRect;
 use objc2_foundation::{ns_string, NSNumber, NSPoint, NSRect};
 use overlay::Overlay;
-use std::{cell::RefCell, path::Path, rc::Rc, time::Instant};
+use std::{cell::RefCell, rc::Rc, time::Instant};
 
 /// What needs a frozen screen.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -138,7 +138,7 @@ impl App {
             capture::Error::NoPermission => {
                 self.may_capture();
             }
-            capture::Error::Failed(text) => self.say(K::ShotFailedFmt, text),
+            capture::Error::Failed(text) => self.fail(K::ShotFailedFmt, text),
         }
     }
 
@@ -292,7 +292,7 @@ impl App {
         let picture = picture.clone();
         std::thread::spawn(move || {
             let result = output::write_picture(&path, &picture, scale);
-            on_main(move || saved(&path, result));
+            on_main(move || saved(result));
         });
         true
     }
@@ -307,15 +307,11 @@ impl App {
     }
 }
 
-fn saved(path: &Path, result: std::io::Result<()>) {
-    let Some(app) = app() else { return };
-    match result {
-        Ok(()) => app.say(K::ShotSavedFmt, &path.to_string_lossy()),
-        Err(e) => {
-            let lang = app.model.borrow().lang();
-            let text = lang.tf(K::ExportFailedFmt, &[e.to_string().into()]);
-            dialog::ask(app.mtm, lang.t(K::ShotSaveTitle), &text, &[lang.t(K::ShotClose)], true);
-        }
+fn saved(result: std::io::Result<()>) {
+    if let (Err(e), Some(app)) = (result, app()) {
+        let lang = app.model.borrow().lang();
+        let text = lang.tf(K::ExportFailedFmt, &[e.to_string().into()]);
+        dialog::ask(app.mtm, lang.t(K::ShotSaveTitle), &text, &[lang.t(K::ShotClose)], true);
     }
 }
 

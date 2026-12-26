@@ -103,8 +103,6 @@ pub struct State {
     pub cancel: Option<Arc<AtomicBool>>,
     pub progress: Option<Progress>,
     pub removing: bool,
-    /// The next scan keeps the message that is shown, which says why something could not be deleted.
-    pub keep_status: bool,
     pub view: View,
     pub selected: u32,
     pub scope: u32,
@@ -478,7 +476,6 @@ impl App {
             Act::Reveal(i) => dialog::reveal(Path::new(&self.model.borrow().disk.path(i))),
             Act::CopyPath(i) => {
                 dialog::copy_text(&self.model.borrow().disk.path(i));
-                self.say(K::DiskPathCopied, "");
             }
             Act::Trash(item) => self.remove_disk_items(item, false),
             Act::Erase(item) => self.remove_disk_items(item, true),
@@ -609,19 +606,12 @@ impl App {
         let mut m = self.model.borrow_mut();
         (m.disk.cancel, m.disk.progress) = (None, None);
         m.disk.volumes = files::volumes();
-        let kept = std::mem::take(&mut m.disk.keep_status).then(|| m.status.clone());
+        let mut error = None;
         match result {
             Err(e) => {
-                m.status = m.lang().tf(K::DiskDeleteFailedFmt, &[e.to_string().into()]);
+                error = Some(m.lang().tf(K::StartupErrorFmt, &[path.into(), e.to_string().into()]));
             }
             Ok(tree) => {
-                let count = fmt::grouped(i64::from(tree.root().files));
-                // The page itself shows the result of a complete scan.
-                m.status = if tree.cancelled {
-                    m.lang().tf(K::DiskScanCancelledFmt, &[path.into(), count.into()])
-                } else {
-                    String::new()
-                };
                 match folder {
                     // A part of a folder must not replace the whole.
                     Some(i) if !tree.cancelled => m.disk.replace(i, &tree),
@@ -630,10 +620,10 @@ impl App {
                 }
             }
         }
-        if let Some(status) = kept {
-            m.status = status;
-        }
         drop(m);
+        if let Some(text) = error {
+            self.fail_with(text);
+        }
         self.derive_disk();
         self.redraw_all();
     }
@@ -689,26 +679,29 @@ impl App {
                 let size = fmt::file_size(gone.iter().map(|i| i.2).sum());
                 let (count, failed) = (gone.len().to_string(), out.failed.len().to_string());
                 let gone: Vec<u32> = gone.iter().map(|i| i.0).collect();
-                {
+                let problem = {
                     let mut m = app.model.borrow_mut();
                     m.disk.removing = false;
                     m.disk.forget(&gone);
                     m.disk.volumes = files::volumes();
-                    m.status = match out.failed.first() {
-                        None => m.lang().tf(K::DiskDeletedFmt, &[count.into(), size.into()]),
-                        Some((_, why)) if gone.is_empty() => {
-                            let why = refusal(why).map_or(why.as_str(), |k| m.lang().t(k));
-                            m.lang().tf(K::DiskDeleteFailedFmt, &[why.into()])
+                    out.failed.first().map(|(_, why)| {
+                        let why = refusal(why).map_or(why.as_str(), |k| m.lang().t(k));
+                        let reason = m.lang().tf(K::DiskDeleteFailedFmt, &[why.into()]);
+                        if gone.is_empty() {
+                            return reason;
                         }
-                        Some(_) => m.lang().tf(K::DiskDeletePartialFmt, &[count.into(), size.into(), failed.into()]),
-                    };
+                        let args = [count.into(), size.into(), failed.into()];
+                        format!("{}\n{reason}", m.lang().tf(K::DiskDeletePartialFmt, &args))
+                    })
+                };
+                if let Some(text) = problem {
+                    app.fail_with(text);
                 }
                 app.derive_disk();
                 app.redraw_all();
                 // A folder that could not be deleted as a whole may have lost a part.
                 let folders: Vec<_> = left.iter().filter(|i| Path::new(&i.1).is_dir()).collect();
                 if erase && !folders.is_empty() {
-                    app.model.borrow_mut().disk.keep_status = true;
                     app.disk(if let [one] = folders[..] { Act::RescanFolder(one.0) } else { Act::Scan(None) });
                 }
             });

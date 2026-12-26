@@ -28,8 +28,6 @@ pub fn sidebar(ui: &mut Ui<Action>, m: &Model, (w, h): (f64, f64)) {
         inner.take_left(8.0);
         ui.p.text(m.t(key), inner, theme::strong(), color, 0.0);
     }
-    r.take_top(10.0);
-    ui.paragraph(r.x + 2.0, r.y, r.w - 4.0, &m.status, theme::caption(), t.text2);
     updates(ui, m, Rect::new(12.0, h - 214.0, w - 24.0, 60.0));
 
     let mut b = Rect::new(12.0, h - 142.0, w - 24.0, 130.0);
@@ -66,7 +64,7 @@ fn updates(ui: &mut Ui<Action>, m: &Model, mut r: Rect) {
         Update::Unknown => (m.t(K::UpdateCheck).into(), Action::CheckUpdate),
         Update::Checking => (m.t(K::UpdateChecking).into(), Action::CheckUpdate),
         Update::Latest => (m.t(K::UpdateLatest).into(), Action::CheckUpdate),
-        Update::Failed(_) => (m.t(K::UpdateCheck).into(), Action::CheckUpdate),
+        Update::Failed(_) => (m.t(K::UpdateRetry).into(), Action::CheckUpdate),
         Update::Available(r) => {
             let version = r.version.to_string();
             (m.lang().tf(K::UpdateOpenRelease, &[version.into()]), Action::OpenRelease)

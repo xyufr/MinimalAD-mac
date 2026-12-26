@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.4 – 2026-12-26
+
+### Better
+- The sidebar shows no messages any more. Only when something did not work, a dialog says why.
+
 ## 1.1.3 – 2026-12-26
 
 ### Fixed

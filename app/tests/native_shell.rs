@@ -4,6 +4,7 @@ use minimalad_app::{
     cleaning, disk,
     model::{Action, Model, Tab},
     shell::{self, testing},
+    startup_items,
 };
 use minimalad_config::{AppConfig, ConfigStore, Placement};
 use minimalad_core::{hotkey, Hotkey, Lang, K};
@@ -68,7 +69,7 @@ fn settle() {
     std::thread::sleep(Duration::from_millis(900));
 }
 
-/// Waits for the question, checks that Return would not delete, and presses the button with this text.
+/// Waits for a dialog and presses the button with this text. In a question, Return must not delete.
 fn answer(button: K, cancel: K) {
     let (button, cancel, action) =
         look(move |m| (m.t(button).to_string(), m.t(cancel).to_string(), m.t(K::DiskPermAction).to_string()));
@@ -87,7 +88,9 @@ fn answer(button: K, cancel: K) {
             let find = |title: &str| found.iter().find(|b| b.title().to_string() == title).expect("the button");
             let key = |title: &str| find(title).keyEquivalent().to_string();
             assert!(["\r", "\u{1b}"].contains(&key(&cancel).as_str()), "Escape or Return cancels");
-            assert_ne!(key(&action), "\r", "Return never deletes");
+            if found.len() > 1 {
+                assert_ne!(key(&action), "\r", "Return never deletes");
+            }
             // SAFETY: the argument is optional.
             unsafe { find(&button).performClick(None) };
             Some(())
@@ -181,6 +184,12 @@ fn erase() {
     }
     assert!(look(move |m| m.disk.tree.as_ref().unwrap().read().unwrap().node(folder).is_none()), "gone from the page");
     assert!(root.join("keep").exists());
+
+    // What fails says so in a dialog.
+    run(Action::Startup(startup_items::Act::Reveal(root.join("missing"))));
+    answer(K::ShotClose, K::ShotClose);
+    settle();
+    assert!(main_thread(|| NSApplication::sharedApplication(MainThreadMarker::new().unwrap()).modalWindow().is_none()));
 }
 
 fn work() {

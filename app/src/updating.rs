@@ -41,10 +41,7 @@ impl App {
                 app.model.borrow_mut().update = match parsed {
                     Ok(Some(release)) => Update::Available(release),
                     Ok(None) => Update::Latest,
-                    Err(e) => {
-                        app.say(K::UpdateFailedFmt, &e);
-                        Update::Failed(e)
-                    }
+                    Err(e) => Update::Failed(e),
                 };
                 app.redraw_all();
             });
@@ -135,7 +132,7 @@ impl App {
                     Ok(()) => app.relaunch(),
                     Err(e) => {
                         app.model.borrow_mut().update = Update::Available(release);
-                        app.say(K::UpdateInstallFailedFmt, &e);
+                        app.fail(K::UpdateInstallFailedFmt, &e);
                         app.redraw_all();
                     }
                 }

@@ -266,19 +266,18 @@ impl App {
         let Some(Phase::Open(s)) = PHASE.take() else { return };
         s.close();
         self.model.borrow_mut().recording = false;
-        let (key, detail) = match &result {
-            Err(e) => (K::RecordFailedFmt, e.clone()),
+        let news = match &result {
+            Err(e) => Some((K::RecordFailedFmt, e.clone())),
             Ok(path) if s.canceled.get() => {
                 discard(path);
-                (K::RecordCanceled, String::new())
+                Some((K::RecordCanceled, String::new()))
             }
             Ok(path) => {
                 dialog::reveal(path);
-                (K::RecordSavedFmt, path.file_name().unwrap_or_default().to_string_lossy().into_owned())
+                None
             }
         };
-        self.say(key, &detail);
-        if key != K::RecordSavedFmt {
+        if let Some((key, detail)) = news {
             let text = self.model.borrow().lang().tf(key, &[detail.into()]);
             notify::show("recording", "MinimalAD", &text);
         }

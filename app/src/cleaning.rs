@@ -214,16 +214,9 @@ impl App {
                     });
                 }
             });
-            let stopped = cancel.load(Relaxed);
             on_main(move || {
                 let Some(app) = app() else { return };
-                {
-                    let mut m = app.model.borrow_mut();
-                    m.clean.cancel = None;
-                    if m.clean.done.is_empty() {
-                        m.status = lang.t(if stopped { K::CleanupScanCancelled } else { K::CleanupScanDone }).into();
-                    }
-                }
+                app.model.borrow_mut().clean.cancel = None;
                 app.redraw_all();
             });
         });
@@ -278,7 +271,6 @@ impl App {
                 {
                     let mut m = app.model.borrow_mut();
                     (m.clean.cancel, m.clean.stopped) = (None, stopped);
-                    m.status = total_text(&m.clean, lang);
                 }
                 // Shows what is really left, not what should be.
                 let mut again = chosen;

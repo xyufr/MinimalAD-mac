@@ -151,7 +151,7 @@ impl App {
                 let program = self.startup_item(&file).and_then(|i| i.file).filter(|f| f.exists());
                 match program.or(Some(file).filter(|f| f.exists())) {
                     Some(path) => dialog::reveal(&path),
-                    None => self.say(K::StartupFileGone, ""),
+                    None => self.fail(K::StartupFileGone, ""),
                 }
             }
             Act::Switch(file) => {
@@ -202,9 +202,6 @@ impl App {
         let on = !item.enabled;
         let key = if on { K::StartupAdminEnableFmt } else { K::StartupAdminDisableFmt };
         let prompt = self.model.borrow().lang().tf(key, &[(&item.name).into()]);
-        if access == Access::Admin {
-            self.say(K::StartupAdminWaitingFmt, &item.name);
-        }
         std::thread::spawn(move || {
             let result = if access == Access::Admin {
                 switch_as_admin(&item, on, &prompt)
@@ -215,24 +212,21 @@ impl App {
             };
             on_main(move || {
                 let Some(app) = app() else { return };
-                let key = {
+                {
                     let s = &mut app.model.borrow_mut().startup;
                     s.busy = false;
                     let shown = s.report.iter_mut().flat_map(|r| &mut r.items).find(|i| i.plist == item.plist);
                     if let (Ok(()), Some(i)) = (&result, shown) {
                         i.enabled = on;
                     }
-                    match result {
-                        Ok(()) if on => K::StartupEnabledFmt,
-                        Ok(()) if s.enabled_only => K::StartupDisabledHiddenFmt,
-                        Ok(()) => K::StartupDisabledFmt,
-                        Err(e) if e.kind() == io::ErrorKind::Interrupted => K::StartupSwitchCanceledFmt,
-                        Err(e) if e.kind() == io::ErrorKind::NotFound => K::StartupSwitchNotFoundFmt,
-                        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => K::StartupSwitchNeedsAdminFmt,
-                        Err(_) => K::StartupSwitchFailedFmt,
-                    }
-                };
-                app.say(key, &item.name);
+                }
+                match result.map_err(|e| e.kind()) {
+                    // The list shows the new state, and who cancels knows it.
+                    Ok(()) | Err(io::ErrorKind::Interrupted) => {}
+                    Err(io::ErrorKind::NotFound) => app.fail(K::StartupSwitchNotFoundFmt, &item.name),
+                    Err(io::ErrorKind::PermissionDenied) => app.fail(K::StartupSwitchNeedsAdminFmt, &item.name),
+                    Err(_) => app.fail(K::StartupSwitchFailedFmt, &item.name),
+                }
                 app.redraw_all();
             });
         });
@@ -257,11 +251,10 @@ impl App {
         }
         let out = delete::remove_allowed(&[place], &crate::disk::home(), files::move_to_trash);
         if let Some((_, why)) = out.failed.first() {
-            return self.say(K::StartupDeleteFailedFmt, why);
+            return self.fail(K::StartupDeleteFailedFmt, why);
         }
         if let Some(r) = &mut self.model.borrow_mut().startup.report {
             r.items.retain(|i| i.plist != item.plist);
         }
-        self.say(K::StartupDeletedFmt, &item.name);
     }
 }
