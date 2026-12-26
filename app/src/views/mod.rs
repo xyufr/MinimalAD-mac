@@ -1,0 +1,10 @@
+pub mod annotate;
+pub mod capture_page;
+pub mod cleanup_page;
+pub mod diagnostics;
+pub mod disk_page;
+pub mod flyout;
+pub mod main_window;
+pub mod overlay;
+pub mod startup_page;
+pub mod strip;

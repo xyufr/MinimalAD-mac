@@ -1,12 +1,12 @@
-# MinimalAD for macOS — Lightweight Native Performance Monitor, Screenshot & Screen Recording Tool (v1.0.11)
+# MinimalAD for macOS — Lightweight Native Performance Monitor, Screenshot & Screen Recording Tool (v2)
 
 **English** | [简体中文](README.zh-CN.md)
 
-**MinimalAD for macOS** is the native macOS companion aligned with [MinimalAD](https://github.com/xyufr/MinimalAD) **v1.0.11**, built with **Swift 6 + AppKit + SwiftUI + Darwin/Mach/IOKit/ScreenCaptureKit/AVFoundation/Vision/Security**, focusing on **Real-Time Performance Monitoring**, **Screenshot & Scrolling Capture**, **Screen Recording**, **Startup Programs**, **Safe System Cleanup**, and **Disk Usage Analysis**.
+**MinimalAD for macOS** is the native macOS companion aligned with [MinimalAD](https://github.com/xyufr/MinimalAD) **v1.0.11**, built with **Rust + AppKit + Core Graphics + Mach/IOKit/ScreenCaptureKit/AVFoundation/Vision/Security**, focusing on **Real-Time Performance Monitoring**, **Screenshot & Scrolling Capture**, **Screen Recording**, **Startup Programs**, **Safe System Cleanup**, and **Disk Usage Analysis**.
 
-![MinimalAD for macOS Overview](docs/images/minimalad-mac-overview.jpg)
+![MinimalAD for macOS Overview](docs/images/performance.png)
 
-- **Zero Bloat, Pure Native**: No Electron, no WebView, zero third-party dependencies, zero ads; everything stays local.
+- **Zero Bloat, Pure Native**: No Electron, no WebView, no runtime to install, zero ads; everything stays local.
 - **Menu Bar & Floating HUD Performance Monitor**:
   - Reads telemetry natively from Mach `host_processor_info` / `host_statistics64`, IOKit (`IOAccelerator` / `IOBlockStorageDriver`), `sysctl NET_RT_IFLIST2` (64-bit network counters), and `libproc` (`proc_pid_rusage`) with zero subprocesses.
   - **6 Live Metrics**: `CPU` (overall + per-core), `RAM`, `GPU`, `SSD`, `NET`, and `APP`.
@@ -25,12 +25,12 @@
 - **Startup Programs & Safe Cleanup**:
   - **Startup Tab**: Inspects `LaunchAgents` and `LaunchDaemons`, verifies code signatures via native `Security.framework`, highlights factual notes, reveals files in Finder, and toggles user LaunchAgents without deleting plists.
   - **Cleanup Tab**: Safely scans and cleans macOS temporary files, app caches, old logs, crash reports, Xcode DerivedData, and Trash with 24-hour recency guards, keep-together folders, and symlink protection.
-  - **Disk Usage Tab**: DuckDisk-inspired dual-pane local storage analyzer with native multi-threaded POSIX scanning (APFS-safe, hardlink-deduplicated), volume capacity bars, sortable expandable Tree View, Large Files list with File Detail view & Back to List navigation, File Types extension breakdown, and safe Move to Trash / Permanent Delete (single & batch queue).
+  - **Disk Usage Tab**: DuckDisk-inspired dual-pane local storage analyzer with native multi-threaded POSIX scanning (APFS-safe, hardlink-deduplicated), volume capacity bars, sortable expandable Tree View, Large Files list with File Detail view & Back to List navigation, File Types extension breakdown, a treemap, and safe Move to Trash (single & batch queue).
 - **3 Themes, 3 Languages & Update Check**: `Light` / `Sunny` / `Dark` themes, `English` / `简体中文` / `Français` UI, and GitHub Releases update checking.
 
 ## Install & First Launch
 
-Download `MinimalAD-*.app.zip` from [GitHub Releases](https://github.com/xyufr/MinimalAD-mac/releases), unzip it, and drag **MinimalAD.app** into **Applications**.
+Download `MinimalAD-mac-*.dmg` from [GitHub Releases](https://github.com/xyufr/MinimalAD-mac/releases), open it, and drag **MinimalAD.app** into **Applications**.
 
 ### Opening a Downloaded App for the First Time
 
@@ -49,16 +49,22 @@ On first launch, macOS will show *"Apple could not verify "MinimalAD" is free of
 
 ## Build & Run
 
-Requires **macOS 14 (Sonoma)+** and Swift 6 / Xcode 16+.
+Version 2 is written in Rust. It needs **macOS 14** or later, a current stable Rust and the Xcode command line tools.
 
 ```bash
-# Run unit tests
-swift test
-
-# Build and package dist/MinimalAD.app
-chmod +x scripts/build-app.sh
-./scripts/build-app.sh
-
-# Launch the app
-open dist/MinimalAD.app
+cargo test --workspace                 # all tests; pictures of every page appear in target/ui
+./scripts/build.sh                     # target/package/<arch>/MinimalAD.app for this Mac
+./scripts/package.sh                   # DMG and ZIP for arm64, x86_64 and universal, with SHA-256
+./scripts/benchmark.sh                 # measurements, beside the Swift version if it is there
 ```
+
+`SIGN_IDENTITY="Developer ID Application: …"` signs the app, and `NOTARY_PROFILE=…` also has Apple notarize it. Without
+them the app is ad-hoc signed, and the first start works as described above.
+
+A test build beside an installed copy: `BUNDLE_ID=com.example.test ./scripts/build.sh`, then start it with
+`MINIMALAD_CONFIG_DIR` set to another folder and choose other shortcuts.
+
+More: [ARCHITECTURE](ARCHITECTURE.md) · [PERFORMANCE](PERFORMANCE.md) · [MIGRATION](MIGRATION.md) ·
+[CHANGELOG](CHANGELOG.md) · [Security](docs/SECURITY.md) · [Tests](docs/TESTING.md)
+
+The Swift version (1.0.11) is still in `Sources/` and is built with `./scripts/build-app.sh`.

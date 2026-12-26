@@ -1,0 +1,1 @@
+../../../../Sources/MinimalAD/Localization/L10n.swift

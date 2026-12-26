@@ -1,10 +1,10 @@
-# MinimalAD for macOS — 轻量级原生性能监控、截图标注与录屏工具 (v1.0.11)
+# MinimalAD for macOS — 轻量级原生性能监控、截图标注与录屏工具 (v2)
 
 [English](README.md) | **简体中文**
 
-**MinimalAD for macOS** 是 [MinimalAD](https://github.com/xyufr/MinimalAD)（**v1.0.11**）的原生 macOS 版本，基于 **Swift 6 + AppKit + SwiftUI + Darwin/Mach/IOKit/ScreenCaptureKit/AVFoundation/Vision/Security** 开发，聚焦于 **系统实时性能监控**、**截图标注与滚动长截屏**、**系统录屏**、**开机启动项管理**、**系统垃圾安全清理** 与 **硬盘空间分析**。
+**MinimalAD for macOS** 是 [MinimalAD](https://github.com/xyufr/MinimalAD)（**v1.0.11**）的原生 macOS 版本，基于 **Rust + AppKit + Core Graphics + Mach/IOKit/ScreenCaptureKit/AVFoundation/Vision/Security** 开发，聚焦于 **系统实时性能监控**、**截图标注与滚动长截屏**、**系统录屏**、**开机启动项管理**、**系统垃圾安全清理** 与 **硬盘空间分析**。
 
-![MinimalAD for macOS 界面预览](docs/images/minimalad-mac-overview.jpg)
+![MinimalAD for macOS 界面预览](docs/images/performance.png)
 
 - **零膨胀、原生轻量**：无 Electron、无 WebView、无第三方依赖、无广告，所有数据仅保留在本机。
 - **菜单栏实时性能监控（Menu Bar / Floating HUD）**：
@@ -25,14 +25,14 @@
 - **开机启动项 & 系统垃圾清理**：
   - **启动项**：扫描用户与系统 `LaunchAgents` / `LaunchDaemons`，原生通过 `Security.framework` 验证代码签名、标注提示事实、一键在访达中显示，并可安全启用/禁用当前用户启动项（不删除 plist）。
   - **垃圾清理**：只读扫描用户临时文件、应用缓存、旧日志、崩溃报告、Xcode DerivedData 与废纸篓；严格保留 24 小时内文件、整体保留活跃目录、不跟随符号链接，确认后再清理。
-  - **硬盘空间**：参考 DuckDisk 的双栏原生硬盘空间分析器，基于 POSIX 多线程扫描（兼容 APFS、自动排除重复挂载卷与硬链接去重），提供磁盘容量条、可排序可展开目录树、大文件列表与文件详情页（带返回列表与目录树定位）、文件类型占比统计，以及单条/批量移到废纸篓或永久删除。
+  - **硬盘空间**：参考 DuckDisk 的双栏原生硬盘空间分析器，基于 POSIX 多线程扫描（兼容 APFS、自动排除重复挂载卷与硬链接去重），提供磁盘容量条、可排序可展开目录树、大文件列表与文件详情页（带返回列表与目录树定位）、文件类型占比统计，矩形树图，以及单条/批量移到废纸篓。
 - **三种主题、三语界面 & 内置更新检查**：支持 **浅色（Light） / 暖阳（Sunny） / 深色（Dark）** 主题，**English / 简体中文 / Français** 三语即时切换，以及 GitHub Releases 版本检查。
 
 ---
 
 ## 安装与首次打开
 
-从 [GitHub Releases](https://github.com/xyufr/MinimalAD-mac/releases) 下载 `MinimalAD-*.app.zip` 并解压，将 **MinimalAD.app** 拖入 **应用程序（Applications）** 文件夹。
+从 [GitHub Releases](https://github.com/xyufr/MinimalAD-mac/releases) 下载 `MinimalAD-mac-*.dmg` 并打开，将 **MinimalAD.app** 拖入 **应用程序（Applications）** 文件夹。
 
 ### 下载的应用首次打开
 
@@ -53,16 +53,19 @@
 
 ## 构建与运行
 
-系统要求：**macOS 14 (Sonoma) 或更高版本**，Xcode 16+ / Swift 6。
+2.0 版使用 Rust 编写。需要 **macOS 14 或更高版本**、最新稳定版 Rust 以及 Xcode 命令行工具。
 
 ```bash
-# 运行单元测试
-swift test
-
-# 一键构建并打包 dist/MinimalAD.app
-chmod +x scripts/build-app.sh
-./scripts/build-app.sh
-
-# 打开应用
-open dist/MinimalAD.app
+cargo test --workspace                 # 全部测试；各页面的截图会生成在 target/ui
+./scripts/build.sh                     # 为本机生成 target/package/<架构>/MinimalAD.app
+./scripts/package.sh                   # 生成 arm64、x86_64、universal 的 DMG 与 ZIP 及 SHA-256
+./scripts/benchmark.sh                 # 性能测量；若有 Swift 版则同时对比
 ```
+
+设置 `SIGN_IDENTITY="Developer ID Application: …"` 可正式签名，再设置 `NOTARY_PROFILE=…` 会提交 Apple 公证。
+否则应用仅为 ad-hoc 签名、**未经公证**，首次打开方式见上文。
+
+更多文档：[架构](ARCHITECTURE.md) · [性能](PERFORMANCE.md) · [迁移](MIGRATION.md) · [更新日志](CHANGELOG.md) ·
+[安全审计](docs/SECURITY.md) · [测试报告](docs/TESTING.md)
+
+Swift 版（1.0.11）仍保留在 `Sources/`，用 `./scripts/build-app.sh` 构建。

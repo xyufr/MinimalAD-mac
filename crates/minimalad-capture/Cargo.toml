@@ -1,0 +1,14 @@
+[package]
+name = "minimalad-capture"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+minimalad-core = { workspace = true }
+flate2 = { workspace = true }
+rayon = { workspace = true }

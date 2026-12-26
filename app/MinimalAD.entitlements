@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<!-- The hardened runtime needs no exceptions: no JIT, no unsigned libraries, no camera and no microphone.
+     Screen recording, accessibility and full disk access are granted by the user in System Settings. -->
+<dict/>
+</plist>

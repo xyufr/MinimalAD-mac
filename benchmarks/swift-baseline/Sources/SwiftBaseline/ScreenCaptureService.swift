@@ -1,0 +1,1 @@
+../../../../Sources/MinimalAD/Screenshot/ScreenCaptureService.swift

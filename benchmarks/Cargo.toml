@@ -1,0 +1,24 @@
+[package]
+name = "minimalad-benchmarks"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[[bin]]
+name = "minimalad-bench"
+path = "src/main.rs"
+
+[dependencies]
+minimalad-core = { workspace = true }
+minimalad-config = { workspace = true }
+minimalad-capture = { workspace = true }
+minimalad-disk = { workspace = true }
+minimalad-platform-macos = { workspace = true }
+rayon = { workspace = true }
+libc = { workspace = true }
+objc2 = { workspace = true }
+objc2-app-kit = { workspace = true }
+objc2-foundation = { workspace = true }
+
+[lints]
+workspace = true

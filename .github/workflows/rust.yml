@@ -1,0 +1,94 @@
+name: Rust
+
+on:
+  push:
+    branches: [main, rust-rewrite]
+    tags: ['v2*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  check:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: check-${{ hashFiles('Cargo.lock') }}
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Unit and integration tests
+        run: cargo test --workspace --locked
+      - name: Pictures of the interface
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui
+          path: target/ui
+
+  performance:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup default stable
+      # Runners differ too much for limits. The numbers are kept so that a sudden change can be noticed.
+      # Screenshots and recordings need a permission that runners do not have.
+      - run: scripts/benchmark.sh launch telemetry stitch idle | tee benchmark.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: benchmark
+          path: benchmark.txt
+
+  package:
+    needs: check
+    strategy:
+      matrix:
+        arch: [arm64, x86_64, universal]
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup default stable
+      - run: scripts/package.sh ${{ matrix.arch }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-${{ matrix.arch }}
+          path: |
+            target/package/MinimalAD-mac-*.dmg
+            target/package/MinimalAD-mac-*.zip
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v2')
+    needs: package
+    runs-on: macos-15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: package-*
+          merge-multiple: true
+          path: packages
+      - name: The tag must match the version in Cargo.toml, which the updater compares
+        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd packages
+          shasum -a 256 MinimalAD-mac-* > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "MinimalAD $GITHUB_REF_NAME" \
+            --notes-file ../docs/RELEASE_NOTES.md MinimalAD-mac-* SHA256SUMS.txt
