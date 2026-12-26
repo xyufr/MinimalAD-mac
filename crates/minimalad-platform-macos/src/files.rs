@@ -1,11 +1,11 @@
-//! Volumes, the Trash, and launchd.
+//! Volumes and the Trash.
 use objc2::rc::autoreleasepool;
 use objc2_foundation::{
     NSArray, NSFileManager, NSNumber, NSString, NSURLResourceKey, NSURLVolumeAvailableCapacityForImportantUsageKey,
     NSURLVolumeAvailableCapacityKey, NSURLVolumeNameKey, NSURLVolumeTotalCapacityKey, NSVolumeEnumerationOptions,
     NSURL,
 };
-use std::{io, path::Path, process::Command};
+use std::{io, path::Path};
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Volume {
@@ -60,26 +60,6 @@ pub fn move_to_trash(path: &Path) -> io::Result<()> {
             .trashItemAtURL_resultingItemURL_error(&url, None)
             .map_err(|e| io::Error::other(e.localizedDescription().to_string()))
     })
-}
-
-fn launchctl(args: &[&str]) -> Option<String> {
-    let out = Command::new("/bin/launchctl").args(args).output().ok()?;
-    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
-}
-
-fn domain() -> String {
-    // SAFETY: takes no arguments and cannot fail.
-    format!("gui/{}", unsafe { libc::getuid() })
-}
-
-/// What `launchctl print-disabled` says about the agents of this user.
-pub fn launchd_overrides() -> String {
-    launchctl(&["print-disabled", &domain()]).unwrap_or_default()
-}
-
-/// Tells launchd whether an agent of this user may start.
-pub fn set_launchd_enabled(label: &str, on: bool) -> bool {
-    launchctl(&[if on { "enable" } else { "disable" }, &format!("{}/{label}", domain())]).is_some()
 }
 
 #[cfg(test)]

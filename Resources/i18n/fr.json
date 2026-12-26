@@ -409,7 +409,7 @@
   "StartupFileGone": "Le fichier n’existe plus. Actualisez la liste.",
   "StartupHideApple": "Masquer les éléments Apple",
   "StartupLoading": "Lecture des éléments de démarrage et vérification des signatures...",
-  "StartupNoSwitchHint": "Lecture seule ici : les LaunchAgents/Daemons système nécessitent les droits administrateur.",
+  "StartupNoSwitchHint": "Lecture seule ici : cet élément appartient à macOS ou ne peut pas être modifié sans risque.",
   "StartupNote_fileMissing": "Fichier introuvable",
   "StartupNote_fileUnknown": "Exécutable non indiqué",
   "StartupNote_invalidSignature": "Signature invalide",
@@ -463,5 +463,14 @@
   "UpdateOtherSigner": "elle est signée par quelqu’un d’autre",
   "WindowClose": "Fermer la fenêtre",
   "WindowMenu": "Fenêtre",
-  "WindowMinimize": "Réduire"
+  "WindowMinimize": "Réduire",
+  "StartupDisableAdmin": "Désactiver…",
+  "StartupEnableAdmin": "Activer…",
+  "StartupAdminDaemonHint": "Vaut pour tout le Mac dès le prochain démarrage. macOS demande chaque fois un mot de passe administrateur, que MinimalAD ne voit jamais.",
+  "StartupAdminAgentHint": "Vaut pour votre compte dès la prochaine ouverture de session. macOS demande chaque fois un mot de passe administrateur, que MinimalAD ne voit jamais.",
+  "StartupAdminDisableFmt": "MinimalAD souhaite désactiver l’élément de démarrage « %@ ».",
+  "StartupAdminEnableFmt": "MinimalAD souhaite activer l’élément de démarrage « %@ ».",
+  "StartupAdminWaitingFmt": "En attente d’un administrateur : %@",
+  "StartupSwitchCanceledFmt": "Non modifié, authentification annulée : %@",
+  "ShotAxPermAlertMsg": "1. Ouvrez Réglages Système → Confidentialité et sécurité → Accessibilité et activez MinimalAD.\n(S’il est déjà activé, l’entrée vient d’une ancienne version : supprimez-la avec « − », puis ajoutez MinimalAD à nouveau.)\n\n2. Cliquez sur « Relancer MinimalAD »."
 }

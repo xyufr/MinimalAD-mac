@@ -2,10 +2,10 @@
 use super::main_window::title;
 use crate::{
     model::{Action, Model},
-    startup_items::{is_orphan, notes, publisher, visible, Act},
+    startup_items::{access, is_orphan, notes, publisher, visible, Act},
 };
 use minimalad_core::K;
-use minimalad_startup::{Item, Source};
+use minimalad_startup::{Access, Item, Source};
 use minimalad_ui::{theme, Button, Font, Rect, Role, Tone, Ui, Weight};
 
 const ROW: f64 = 32.0;
@@ -160,9 +160,20 @@ fn facts(m: &Model, i: &Item) -> Vec<(K, String)> {
 
 const LABEL: f64 = 92.0;
 
+/// Why a password is needed, or why there is no switch.
+fn hint(ui: &Ui<Action>, m: &Model, i: &Item, w: f64) -> Vec<&'static str> {
+    let key = match (access(i), i.source) {
+        (Access::User, _) => return Vec::new(),
+        (Access::ReadOnly, _) => K::StartupNoSwitchHint,
+        (Access::Admin, Source::SystemDaemon) => K::StartupAdminDaemonHint,
+        (Access::Admin, _) => K::StartupAdminAgentHint,
+    };
+    ui.p.wrap(m.t(key), w, theme::caption())
+}
+
 fn details_height(ui: &Ui<Action>, m: &Model, i: &Item, w: f64) -> f64 {
     let lines = |(_, text): &(K, String)| ui.p.wrap(text, w - 28.0 - LABEL, theme::caption()).len().max(1);
-    let hint = if i.switchable { 0.0 } else { 18.0 };
+    let hint = 18.0 * hint(ui, m, i, w - 16.0).len() as f64;
     46.0 + hint + 17.0 * facts(m, i).iter().map(lines).sum::<usize>() as f64
 }
 
@@ -183,9 +194,16 @@ fn details(ui: &mut Ui<Action>, m: &Model, item: &Item, mut r: Rect) {
     }
     r.take_top(4.0);
     let mut line = r.take_top(26.0);
-    let switch = if item.enabled { K::StartupDisable } else { K::StartupEnable };
+    let access = access(item);
+    let switch = match (item.enabled, access) {
+        (true, Access::Admin) => K::StartupDisableAdmin,
+        (false, Access::Admin) => K::StartupEnableAdmin,
+        (true, _) => K::StartupDisable,
+        (false, _) => K::StartupEnable,
+    };
+    let symbol = if access == Access::Admin { "lock" } else { "power" };
     let mut buttons = vec![
-        (switch, "power", Act::Switch(item.plist.clone()), Tone::Primary, !item.switchable || m.startup.busy),
+        (switch, symbol, Act::Switch(item.plist.clone()), Tone::Primary, access == Access::ReadOnly || m.startup.busy),
         (K::StartupOpenLocation, "folder", Act::Reveal(item.plist.clone()), Tone::Normal, false),
     ];
     if is_orphan(item) {
@@ -197,7 +215,7 @@ fn details(ui: &mut Ui<Action>, m: &Model, item: &Item, mut r: Rect) {
         ui.button(line.take_left(width), style, Action::Startup(act));
         line.take_left(8.0);
     }
-    if !item.switchable {
-        ui.p.text(m.t(K::StartupNoSwitchHint), r.take_top(18.0), theme::caption(), t.text3, 0.0);
+    for text in hint(ui, m, item, r.w) {
+        ui.p.text(text, r.take_top(18.0), theme::caption(), t.text3, 0.0);
     }
 }

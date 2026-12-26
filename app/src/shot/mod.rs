@@ -83,14 +83,26 @@ impl App {
             Permission::ScreenRecording.request();
             return false;
         }
+        self.explain_permission(Permission::ScreenRecording);
+        false
+    }
+
+    /// Tells how to allow it by hand, also when an entry of an older build is in the way.
+    pub(crate) fn explain_permission(&self, permission: Permission) {
+        if permission.is_granted() {
+            return;
+        }
+        let (title, text) = match permission {
+            Permission::Accessibility => (K::ShotAxPermTitle, K::ShotAxPermAlertMsg),
+            _ => (K::ShotPermAlertTitle, K::ShotPermAlertMsg),
+        };
         let lang = self.model.borrow().lang();
         let buttons = [K::ShotPermOpenSettings, K::ShotPermRelaunch, K::ShotClose].map(|k| lang.t(k));
-        match dialog::ask(self.mtm, lang.t(K::ShotPermAlertTitle), lang.t(K::ShotPermAlertMsg), &buttons, false) {
-            0 => Permission::ScreenRecording.open_settings(),
+        match dialog::ask(self.mtm, lang.t(title), lang.t(text), &buttons, false) {
+            0 => permission.open_settings(),
             1 => self.relaunch(),
             _ => {}
         }
-        false
     }
 
     pub(crate) fn take_screenshot(&self) {

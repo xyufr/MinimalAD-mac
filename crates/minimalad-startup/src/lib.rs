@@ -23,6 +23,23 @@ pub enum Signature {
     Error,
 }
 
+/// Who may switch an item.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Access {
+    /// Items of Apple, and files the user cannot change in their own folder.
+    ReadOnly,
+    User,
+    /// Items of all users.
+    Admin,
+}
+
+/// Labels to "is disabled", from `parse_overrides`. launchd keeps agents and daemons apart.
+#[derive(Clone, Debug, Default)]
+pub struct Overrides {
+    pub agents: HashMap<String, bool>,
+    pub daemons: HashMap<String, bool>,
+}
+
 /// Facts worth a look. Not a verdict about malware.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Note {
@@ -48,8 +65,7 @@ pub struct Item {
     pub publisher: Option<String>,
     pub notes: Vec<Note>,
     pub apple: bool,
-    /// Whether the user may switch it without administrator rights.
-    pub switchable: bool,
+    pub access: Access,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -90,11 +106,11 @@ pub fn default_folders(home: &Path) -> Vec<(PathBuf, Source)> {
     ]
 }
 
-/// `overrides` comes from `parse_overrides`; `check` returns the signature and publisher of a program or app.
+/// `check` returns the signature and publisher of a program or app.
 pub fn read(
     folders: &[(PathBuf, Source)],
     home: &Path,
-    overrides: &HashMap<String, bool>,
+    overrides: &Overrides,
     mut check: impl FnMut(&Path) -> (Signature, Option<String>),
 ) -> Report {
     let mut report = Report::default();
@@ -112,7 +128,8 @@ pub fn read(
         for path in entries.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "plist")) {
             let Some(Value::Dictionary(dict)) = Value::from_file(&path).ok() else { continue };
             let (mut item, target) = parse(&dict, path, *source, home);
-            if let Some(off) = overrides.get(&item.name) {
+            let states = if *source == Source::SystemDaemon { &overrides.daemons } else { &overrides.agents };
+            if let Some(off) = states.get(&item.name) {
                 item.enabled = !off;
             }
             if let Some(target) = target {
@@ -173,7 +190,12 @@ fn parse(dict: &Dictionary, plist: PathBuf, source: Source, home: &Path) -> (Ite
     let item = Item {
         command: if args.is_empty() { program.unwrap_or_default().into() } else { args.join(" ") },
         enabled: !dict.get("Disabled").and_then(Value::as_boolean).unwrap_or(false),
-        switchable: source == Source::UserAgent && writable(&plist) && !name.starts_with("com.apple."),
+        access: match source {
+            _ if name.starts_with("com.apple.") => Access::ReadOnly,
+            Source::UserAgent if !writable(&plist) => Access::ReadOnly,
+            Source::UserAgent => Access::User,
+            Source::GlobalAgent | Source::SystemDaemon => Access::Admin,
+        },
         signature: Signature::NotChecked,
         publisher: None,
         apple: false,
@@ -265,18 +287,18 @@ mod tests {
 
         let folders = [(dir.clone(), Source::UserAgent), (dir.join("missing"), Source::GlobalAgent)];
         let mut checked = Vec::new();
-        let list = |checked: &mut Vec<PathBuf>, overrides: &HashMap<String, bool>| {
+        let list = |checked: &mut Vec<PathBuf>, overrides: &Overrides| {
             let check = |p: &Path| {
                 checked.push(p.into());
                 (Signature::Valid, Some("Apple".to_string()))
             };
             read(&folders, Path::new("/Users/tester"), overrides, check)
         };
-        let report = list(&mut checked, &HashMap::new());
+        let report = list(&mut checked, &Overrides::default());
         assert!(report.errors.is_empty());
         let [item, orphan] = &report.items[..] else { panic!("{report:?}") };
         assert_eq!((item.name.as_str(), item.command.as_str()), ("com.example.demo", "/bin/sh -c echo hi"));
-        assert!(item.enabled && item.switchable && item.notes == [Note::RunsCommand]);
+        assert!(item.enabled && item.access == Access::User && item.notes == [Note::RunsCommand]);
         assert_eq!((orphan.name.as_str(), &orphan.notes[..]), ("Orphan", &[Note::FileMissing][..]));
         assert_eq!(checked, [PathBuf::from("/bin/sh")]);
 
@@ -285,9 +307,10 @@ mod tests {
             let again = Value::from_file(&item.plist).unwrap();
             assert_eq!(again.as_dictionary().unwrap()["Disabled"], Value::Boolean(true));
         }
-        assert!(list(&mut checked, &HashMap::new()).items.iter().all(|i| !i.enabled));
+        assert!(list(&mut checked, &Overrides::default()).items.iter().all(|i| !i.enabled));
         assert!(fs::read(&orphan.plist).unwrap().starts_with(b"bplist"), "format is kept");
-        let overrides = HashMap::from([("com.example.demo".to_string(), false)]);
+        let agents = HashMap::from([("com.example.demo".to_string(), false)]);
+        let overrides = Overrides { agents, ..Default::default() };
         assert!(list(&mut checked, &overrides).items[0].enabled, "launchctl wins");
         set_enabled(orphan, true).unwrap();
         let value = Value::from_file(&orphan.plist).unwrap();
@@ -295,6 +318,30 @@ mod tests {
 
         let daemon = Item { source: Source::SystemDaemon, ..item.clone() };
         assert!(set_enabled(&daemon, false).is_err());
+    }
+
+    #[test]
+    fn daemons_have_a_state_of_their_own() {
+        let dir = std::env::temp_dir().join(format!("minimalad-test-daemons-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        for label in ["com.example.tool", "com.apple.tool"] {
+            let item = [("Label", Value::String(label.into())), ("Program", Value::String("/usr/bin/true".into()))];
+            dict(&item).to_file_xml(dir.join(format!("{label}.plist"))).unwrap();
+        }
+        let off = HashMap::from([("com.example.tool".to_string(), true)]);
+        let list = |source, overrides: &Overrides| {
+            read(&[(dir.clone(), source)], Path::new("/Users/tester"), overrides, |_| (Signature::Valid, None)).items
+        };
+        let agents = Overrides { agents: off.clone(), ..Default::default() };
+        let daemons = Overrides { daemons: off, ..Default::default() };
+        for (source, own, other) in
+            [(Source::SystemDaemon, &daemons, &agents), (Source::GlobalAgent, &agents, &daemons)]
+        {
+            let items = list(source, own);
+            assert_eq!([items[0].access, items[1].access], [Access::ReadOnly, Access::Admin]);
+            assert!(!items[1].enabled && list(source, other)[1].enabled, "{source:?}");
+        }
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

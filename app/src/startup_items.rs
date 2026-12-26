@@ -2,9 +2,15 @@
 use crate::shell::{app, App};
 use minimalad_core::{Lang, K};
 use minimalad_disk::delete;
-use minimalad_platform_macos::{dialog, files, on_main, signature};
-use minimalad_startup::{default_folders, parse_overrides, read, set_enabled, Item, Note, Report, Signature, Source};
-use std::path::PathBuf;
+use minimalad_platform_macos::{
+    dialog, files,
+    launchd::{self, Domain},
+    on_main, signature,
+};
+use minimalad_startup::{
+    default_folders, parse_overrides, read, set_enabled, Access, Item, Note, Overrides, Report, Signature, Source,
+};
+use std::{collections::HashMap, io, path::PathBuf};
 
 /// Items are named by their file, because labels can repeat.
 #[derive(Clone, PartialEq, Debug)]
@@ -40,6 +46,43 @@ pub fn visible(s: &State) -> (Vec<&Item>, usize, usize) {
     rows.sort_by_key(|i| !i.enabled);
     let hidden = (kept.len() - rows.len(), all.len() - kept.len());
     (rows, hidden.0, hidden.1)
+}
+
+/// Who may switch it. With administrator rights only plain labels are passed on.
+pub fn access(i: &Item) -> Access {
+    if i.access == Access::Admin && !launchd::is_plain_label(&i.name) {
+        return Access::ReadOnly;
+    }
+    i.access
+}
+
+fn domain(i: &Item) -> Domain {
+    if i.source == Source::SystemDaemon {
+        Domain::System
+    } else {
+        Domain::User
+    }
+}
+
+fn states(domain: Domain) -> HashMap<String, bool> {
+    parse_overrides(&launchd::overrides(domain))
+}
+
+pub fn overrides() -> Overrides {
+    Overrides { agents: states(Domain::User), daemons: states(Domain::System) }
+}
+
+/// Switches an item of all users. `prompt` is shown in the password window of macOS.
+fn switch_as_admin(item: &Item, on: bool, prompt: &str) -> io::Result<()> {
+    if !item.plist.exists() {
+        return Err(io::ErrorKind::NotFound.into());
+    }
+    launchd::set_enabled_as_admin(domain(item), &item.name, on, prompt)?;
+    // Not only what the command says: launchd has to know it.
+    match states(domain(item)).get(&item.name) {
+        Some(off) if *off != on => Ok(()),
+        _ => Err(io::Error::other("launchd did not change")),
+    }
 }
 
 /// Its program is gone, so the entry has no use any more.
@@ -133,8 +176,7 @@ impl App {
         self.redraw_page();
         std::thread::spawn(|| {
             let home = minimalad_config::home();
-            let overrides = parse_overrides(&files::launchd_overrides());
-            let report = read(&default_folders(&home), &home, &overrides, signature::inspect);
+            let report = read(&default_folders(&home), &home, &overrides(), signature::inspect);
             on_main(move || {
                 let Some(app) = app() else { return };
                 {
@@ -149,19 +191,28 @@ impl App {
     }
 
     fn switch_startup(&self, item: Item) {
+        let access = access(&item);
         {
             let s = &mut self.model.borrow_mut().startup;
-            if s.busy || !item.switchable {
+            if s.busy || access == Access::ReadOnly {
                 return;
             }
             s.busy = true;
         }
+        let on = !item.enabled;
+        let key = if on { K::StartupAdminEnableFmt } else { K::StartupAdminDisableFmt };
+        let prompt = self.model.borrow().lang().tf(key, &[(&item.name).into()]);
+        if access == Access::Admin {
+            self.say(K::StartupAdminWaitingFmt, &item.name);
+        }
         std::thread::spawn(move || {
-            let on = !item.enabled;
-            let result = set_enabled(&item, on);
-            if result.is_ok() {
-                files::set_launchd_enabled(&item.name, on);
-            }
+            let result = if access == Access::Admin {
+                switch_as_admin(&item, on, &prompt)
+            } else {
+                set_enabled(&item, on).inspect(|()| {
+                    launchd::set_enabled(&item.name, on);
+                })
+            };
             on_main(move || {
                 let Some(app) = app() else { return };
                 let key = {
@@ -175,8 +226,9 @@ impl App {
                         Ok(()) if on => K::StartupEnabledFmt,
                         Ok(()) if s.enabled_only => K::StartupDisabledHiddenFmt,
                         Ok(()) => K::StartupDisabledFmt,
-                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => K::StartupSwitchNotFoundFmt,
-                        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => K::StartupSwitchNeedsAdminFmt,
+                        Err(e) if e.kind() == io::ErrorKind::Interrupted => K::StartupSwitchCanceledFmt,
+                        Err(e) if e.kind() == io::ErrorKind::NotFound => K::StartupSwitchNotFoundFmt,
+                        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => K::StartupSwitchNeedsAdminFmt,
                         Err(_) => K::StartupSwitchFailedFmt,
                     }
                 };

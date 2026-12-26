@@ -409,7 +409,7 @@
   "StartupFileGone": "文件已不存在，请刷新列表。",
   "StartupHideApple": "隐藏 Apple 系统项",
   "StartupLoading": "正在读取启动项并验证代码签名...",
-  "StartupNoSwitchHint": "此项在此仅作只读展示：系统级 LaunchAgents / LaunchDaemons 需要管理员权限修改。",
+  "StartupNoSwitchHint": "此项只能查看：它属于 macOS，或无法安全地修改。",
   "StartupNote_fileMissing": "文件不存在",
   "StartupNote_fileUnknown": "未指定可执行文件",
   "StartupNote_invalidSignature": "签名无效",
@@ -463,5 +463,14 @@
   "UpdateOtherSigner": "其签名者与当前版本不同",
   "WindowClose": "关闭窗口",
   "WindowMenu": "窗口",
-  "WindowMinimize": "最小化"
+  "WindowMinimize": "最小化",
+  "StartupDisableAdmin": "禁用…",
+  "StartupEnableAdmin": "启用…",
+  "StartupAdminDaemonHint": "对整台 Mac 生效，下次开机起作用。每次都由 macOS 要求输入管理员密码，MinimalAD 不会接触到密码。",
+  "StartupAdminAgentHint": "只对您的账户生效，下次登录起作用。每次都由 macOS 要求输入管理员密码，MinimalAD 不会接触到密码。",
+  "StartupAdminDisableFmt": "MinimalAD 想要禁用启动项“%@”。",
+  "StartupAdminEnableFmt": "MinimalAD 想要启用启动项“%@”。",
+  "StartupAdminWaitingFmt": "正在等待管理员授权：%@",
+  "StartupSwitchCanceledFmt": "未更改，已取消管理员授权：%@",
+  "ShotAxPermAlertMsg": "1. 打开“系统设置 → 隐私与安全性 → 辅助功能”，打开 MinimalAD 的开关。\n（如果开关已经打开，那是旧版本留下的记录：请选中它，点“−”移除，再重新添加 MinimalAD。）\n\n2. 点击“重启 MinimalAD”。"
 }

@@ -80,9 +80,14 @@ fn fill_tools(m: &mut Model) {
     m.clean.open = Some(Category::Logs);
     let home = minimalad_config::home();
     let folders = minimalad_startup::default_folders(&home);
-    let overrides = minimalad_startup::parse_overrides(&files::launchd_overrides());
+    let overrides = minimalad_app::startup_items::overrides();
     let report = minimalad_startup::read(&folders, &home, &overrides, signature::inspect);
-    m.startup.selected = report.items.first().map(|i| i.plist.clone());
+    m.startup.selected = report
+        .items
+        .iter()
+        .find(|i| i.access == minimalad_startup::Access::Admin)
+        .or(report.items.first())
+        .map(|i| i.plist.clone());
     m.startup.report = Some(report);
     (m.startup.hide_apple, m.startup.enabled_only) = (false, false);
 }

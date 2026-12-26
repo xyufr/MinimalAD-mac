@@ -1,6 +1,6 @@
 # Security review
 
-Reviewed for 1.1.1 by reading the code and with the tests named below. No outside party has reviewed it.
+Reviewed for 1.1.2 by reading the code and with the tests named below. No outside party has reviewed it.
 
 | Topic | How it is handled | Test |
 |---|---|---|
@@ -12,8 +12,9 @@ Reviewed for 1.1.1 by reading the code and with the tests named below. No outsid
 | Path traversal | Paths are normalized before they are compared with protected folders. | tests of `minimalad-disk` |
 | 24-hour rule | Files changed or created within a day stay, and so do folders with such a file in them. Open files stay. | `respects_age_folders_links_and_open_files` |
 | Changes between scan and cleanup | A second scan right before moving; only entries with the same path, device and inode are taken. | `only_removes_what_was_shown_and_did_not_change` |
-| Rights | No root, no helper tool, no request to turn off SIP or Gatekeeper. Folders macOS denies are reported as denied. | – |
-| Subprocesses | `launchctl` (startup switch), `ditto` (update), `open` (restart). Absolute paths, arguments never pass a shell. | – |
+| Administrator | Only for switching a startup item of all users, only after a click. macOS shows its own password window, each time, with the name of the item; the app never sees the password and keeps no rights. Exactly one command runs: `launchctl enable` or `disable` with a label of letters, digits, `.`, `_` and `-`. Items of Apple are excluded. | `only_plain_labels`, `script_passes_values_unchanged`, `daemons_have_a_state_of_their_own` |
+| Rights | The app itself never runs as root. No helper tool, no request to turn off SIP or Gatekeeper. Folders macOS denies are reported as denied. | – |
+| Subprocesses | `launchctl` (startup switch), `ditto` (update), `open` (restart). Absolute paths, arguments never pass a shell. The one exception is `osascript` for the administrator, whose arguments are quoted by AppleScript. | `script_passes_values_unchanged` |
 | `unsafe` | Only at the border to macOS. Blocks have a `SAFETY` comment, some comments cover a pair of blocks. | clippy |
 | Signing | Hardened runtime without exceptions. | `codesign --verify --strict` |
 

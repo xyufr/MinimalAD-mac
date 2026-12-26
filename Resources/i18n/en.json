@@ -409,7 +409,7 @@
   "StartupFileGone": "The file is no longer there. Refresh the list.",
   "StartupHideApple": "Hide Apple system items",
   "StartupLoading": "Reading startup items and verifying code signatures...",
-  "StartupNoSwitchHint": "Read-only here: system-wide LaunchAgents and LaunchDaemons require administrator privileges.",
+  "StartupNoSwitchHint": "Read-only here: this item belongs to macOS or cannot be changed safely.",
   "StartupNote_fileMissing": "File not found",
   "StartupNote_fileUnknown": "Executable not specified",
   "StartupNote_invalidSignature": "Invalid signature",
@@ -463,5 +463,14 @@
   "UpdateOtherSigner": "it is signed by someone else than this version",
   "WindowClose": "Close Window",
   "WindowMenu": "Window",
-  "WindowMinimize": "Minimize"
+  "WindowMinimize": "Minimize",
+  "StartupDisableAdmin": "Disable…",
+  "StartupEnableAdmin": "Enable…",
+  "StartupAdminDaemonHint": "Applies to the whole Mac from the next start. macOS asks for an administrator password each time; MinimalAD never sees it.",
+  "StartupAdminAgentHint": "Applies to your account from the next sign-in. macOS asks for an administrator password each time; MinimalAD never sees it.",
+  "StartupAdminDisableFmt": "MinimalAD wants to disable the startup item “%@”.",
+  "StartupAdminEnableFmt": "MinimalAD wants to enable the startup item “%@”.",
+  "StartupAdminWaitingFmt": "Waiting for an administrator: %@",
+  "StartupSwitchCanceledFmt": "Not changed, authentication was cancelled: %@",
+  "ShotAxPermAlertMsg": "1. Open System Settings → Privacy & Security → Accessibility and turn ON the toggle for MinimalAD.\n(If it is already on, it belongs to an older version: select it, click '−' to remove it, then add MinimalAD again.)\n\n2. Click \"Relaunch MinimalAD\"."
 }

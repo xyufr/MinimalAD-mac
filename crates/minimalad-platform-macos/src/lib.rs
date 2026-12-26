@@ -5,6 +5,7 @@ pub mod capture;
 pub mod dialog;
 pub mod files;
 pub mod hotkey;
+pub mod launchd;
 pub mod login;
 mod mp4;
 pub mod net;

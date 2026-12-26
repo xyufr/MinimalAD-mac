@@ -25,6 +25,8 @@ compile() {
             flags=(-Zbuild-std=std,panic_unwind)
         fi
     fi
+    # Otherwise the program contains the home folder of whoever builds it.
+    export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$PWD=/minimalad"
     cargo build --release --locked -p minimalad --target "$target" ${flags[@]+"${flags[@]}"}
 }
 

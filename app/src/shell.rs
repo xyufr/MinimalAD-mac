@@ -592,7 +592,15 @@ impl App {
             }
             Action::SetHotkey(slot, key) => self.set_hotkey(slot, key),
             Action::ChooseFolder(folder) => self.choose_folder(folder),
-            Action::AskPermission(p) => p.request(),
+            Action::AskPermission(p) => {
+                p.request();
+                // macOS asks only once, and not at all while it knows an older build of this app.
+                self.later(move || {
+                    if let Some(app) = app() {
+                        app.explain_permission(p);
+                    }
+                });
+            }
             Action::PermissionSettings(p) => p.open_settings(),
             Action::Quit => NSApplication::sharedApplication(self.mtm).terminate(None),
             _ => {}

@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.1.2 – 2026-12-26
+
+### New
+- Startup items of all users can be disabled and enabled in the app. macOS asks for an administrator password each time,
+  and MinimalAD never sees it. The files stay as they are and running programs keep running.
+
+### Fixed
+- "Request Permission" always answers: when macOS does not ask, because it still knows an older version, a dialog says
+  what to do.
+- System daemons showed the state from their file, not the one that launchd uses.
+- The program no longer contains folder names of the Mac it was built on.
+
 ## 1.1.1 – 2026-12-26
 
 ### New
