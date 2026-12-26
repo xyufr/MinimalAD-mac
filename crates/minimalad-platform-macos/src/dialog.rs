@@ -1,8 +1,8 @@
 //! System dialogs. They run on the main thread and return when the user is done.
 use objc2::MainThreadMarker;
 use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSApplication, NSModalResponseOK, NSOpenPanel, NSPasteboard,
-    NSPasteboardTypeString, NSSavePanel, NSWorkspace,
+    NSAlert, NSAlertFirstButtonReturn, NSAlertSecondButtonReturn, NSAlertStyle, NSApplication, NSModalResponseOK,
+    NSOpenPanel, NSPasteboard, NSPasteboardTypeString, NSSavePanel, NSWorkspace,
 };
 use objc2_foundation::{NSArray, NSString, NSURL};
 use std::path::{Path, PathBuf};
@@ -53,6 +53,18 @@ pub fn ask(mtm: MainThreadMarker, title: &str, text: &str, buttons: &[&str], cri
     }
     bring_forward(mtm);
     (alert.runModal() - NSAlertFirstButtonReturn).max(0) as usize
+}
+
+/// Asks before something that cannot be undone. Escape cancels, and Return never triggers the action.
+pub fn confirm_destructive(mtm: MainThreadMarker, title: &str, text: &str, action: &str, cancel: &str) -> bool {
+    let alert = NSAlert::new(mtm);
+    alert.setMessageText(&NSString::from_str(title));
+    alert.setInformativeText(&NSString::from_str(text));
+    alert.setAlertStyle(NSAlertStyle::Critical);
+    alert.addButtonWithTitle(&NSString::from_str(cancel));
+    alert.addButtonWithTitle(&NSString::from_str(action)).setHasDestructiveAction(true);
+    bring_forward(mtm);
+    alert.runModal() == NSAlertSecondButtonReturn
 }
 
 pub fn copy_text(text: &str) -> bool {

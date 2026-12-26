@@ -12,7 +12,7 @@ Windows version.
 | `minimalad-image-editor` | annotation editor with undo, redaction, PNG/BMP/PDF encoders | |
 | `minimalad-recorder` | video format, timing, audio timeline, pointer effects | |
 | `minimalad-ocr` | cleaning up recognized text | |
-| `minimalad-disk` | parallel scanner, compact tree, treemap, removal policy | POSIX, `getattrlistbulk` |
+| `minimalad-disk` | parallel scanner, compact tree, treemap, removal rules, permanent deletion | POSIX, `getattrlistbulk` |
 | `minimalad-cleaner` | what may be cleaned up, and the 24-hour rules | |
 | `minimalad-startup` | reading LaunchAgents and LaunchDaemons, orphan checks | |
 | `minimalad-updater` | release check, SHA-256, installation with rollback | |

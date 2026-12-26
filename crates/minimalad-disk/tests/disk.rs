@@ -176,3 +176,50 @@ fn removal_rules() {
     assert_eq!(out.gone, [at("file.bin"), at("sys"), at("missing")]);
     assert_eq!(out.failed.iter().map(|f| f.0.clone()).collect::<Vec<_>>(), ["/".to_string(), at("sys/Library")]);
 }
+
+/// Everything here happens in new folders below the temporary folder.
+#[test]
+fn deletes_for_good_only_what_was_shown() {
+    let root = temp("erase");
+    let kept = temp("kept");
+    fs::write(kept.join("precious"), "1").unwrap();
+    fs::create_dir_all(root.join("folder/deep")).unwrap();
+    fs::write(root.join("folder/deep/file"), "2").unwrap();
+    fs::write(root.join("file"), "3").unwrap();
+    fs::write(root.join("neighbor"), "4").unwrap();
+    symlink(&kept, root.join("folder/link")).unwrap();
+    symlink(&kept, root.join("link")).unwrap();
+    let erase = |name: &str| {
+        let path = root.join(name);
+        delete::permanently(&path, delete::identity(&path))
+    };
+    for name in ["file", "folder", "link"] {
+        erase(name).unwrap();
+        assert!(fs::symlink_metadata(root.join(name)).is_err(), "{name}");
+    }
+    assert!(kept.join("precious").exists(), "links are not followed");
+    assert!(root.join("neighbor").exists());
+    assert_eq!(erase("missing").unwrap_err().kind(), std::io::ErrorKind::NotFound);
+
+    // Something else takes the place while the question is open.
+    let (path, shown) = (root.join("neighbor"), delete::identity(&root.join("neighbor")));
+    fs::write(root.join("new"), "5").unwrap();
+    fs::rename(root.join("new"), &path).unwrap();
+    assert_eq!(delete::permanently(&path, shown).unwrap_err().to_string(), delete::CHANGED);
+    assert_eq!(delete::permanently(&path, None).unwrap_err().to_string(), delete::CHANGED);
+    assert_eq!(fs::read_to_string(&path).unwrap(), "5");
+}
+
+#[test]
+fn keeps_folders_with_a_mounted_volume() {
+    let mounts = ["/", "/Volumes/Backup", "/Users/me/share"].map(PathBuf::from);
+    for (folder, holds) in [("/Users/me", true), ("/Users/me/share", true), ("/Users/me/sha", false), ("/tmp/x", false)]
+    {
+        assert_eq!(delete::holds_volume(Path::new(folder), &mounts), holds, "{folder}");
+    }
+    // The real list: this one only holds system volumes, and is refused before anything is touched.
+    let system = Path::new("/System/Volumes");
+    let out = delete::remove_allowed(&["/System/Volumes".into()], "/Users/me", |_| panic!("must not get here"));
+    assert_eq!(out.failed[0].1, delete::PROTECTED_PATH);
+    assert!(system.exists());
+}

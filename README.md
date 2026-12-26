@@ -25,7 +25,7 @@
 - **Startup Programs & Safe Cleanup**:
   - **Startup Tab**: Inspects `LaunchAgents` and `LaunchDaemons`, verifies code signatures via native `Security.framework`, highlights factual notes, reveals files in Finder, and toggles user LaunchAgents without deleting plists.
   - **Cleanup Tab**: Safely scans and cleans macOS temporary files, app caches, old logs, crash reports, Xcode DerivedData, and Trash with 24-hour recency guards, keep-together folders, and symlink protection.
-  - **Disk Usage Tab**: DuckDisk-inspired dual-pane local storage analyzer with native multi-threaded POSIX scanning (APFS-safe, hardlink-deduplicated), volume capacity bars, sortable expandable Tree View, Large Files list with File Detail view & Back to List navigation, File Types extension breakdown, a treemap, and safe Move to Trash (single & batch queue).
+  - **Disk Usage Tab**: DuckDisk-inspired dual-pane local storage analyzer with native multi-threaded POSIX scanning (APFS-safe, hardlink-deduplicated), volume capacity bars, sortable expandable Tree View, Large Files list with File Detail view & Back to List navigation, File Types extension breakdown, a treemap, and safe Move to Trash / Permanent Delete (single & batch queue).
 - **3 Themes, 3 Languages & Update Check**: `Light` / `Sunny` / `Dark` themes, `English` / `简体中文` / `Français` UI, and GitHub Releases update checking.
 
 ## Install & First Launch

@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.1.1 – 2026-12-26
+
+### New
+- "Delete Permanently" in the disk page, for one item or everything that is marked. It lists what goes and says that this
+  cannot be undone; Return does not trigger it. Moving to the Trash stays the main choice.
+- It refuses protected system folders, items that were replaced after they were shown, and folders in which a disk or
+  network share is mounted. Symbolic links are removed, never followed.
+
+### Better
+- Icons without a text show what they do when the pointer rests on them.
+- The scroll bar of the main window is slim and rounded and has the colors of the theme.
+
 ## 1.1.0 – 2026-12-26
 
 MinimalAD is now written in Rust, with the features of 1.0.11 except permanent deletion (see MIGRATION.md).

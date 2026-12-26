@@ -1,12 +1,13 @@
 # Security review
 
-Reviewed for 1.1.0 by reading the code and with the tests named below. No outside party has reviewed it.
+Reviewed for 1.1.1 by reading the code and with the tests named below. No outside party has reviewed it.
 
 | Topic | How it is handled | Test |
 |---|---|---|
 | Network | Only `minimalad-platform-macos/src/net.rs` makes requests, only HTTPS, only for updates, without cookies or cache. Screenshots, recordings and recognized text never leave the Mac. | – |
 | Update | URLs must belong to the official repository; SHA-256 from the GitHub API; a signature that fulfils the designated requirement of the running app; two renames with rollback. Nothing is downloaded or replaced before the user agrees. | `rejects_foreign_urls_and_garbage`, `installs_and_rolls_back`, `tells_signed_from_unsigned` |
 | Removal | Every path goes through `disk::delete`, which refuses the system, home and library folders themselves. Items go to the Trash, after a dialog that lists them. | tests of `minimalad-disk` |
+| Permanent deletion | Only in the disk page, only after its own dialog with a list, in which Return does not delete. Device and inode are recorded before the question and must still be the same. A folder with a mounted volume is refused. Links are not followed. | `deletes_for_good_only_what_was_shown`, `keeps_folders_with_a_mounted_volume`, `native_shell` |
 | Symbolic links | Scans use `O_NOFOLLOW` and `symlink_metadata`; a link is never followed or cleaned. | `respects_age_folders_links_and_open_files` |
 | Path traversal | Paths are normalized before they are compared with protected folders. | tests of `minimalad-disk` |
 | 24-hour rule | Files changed or created within a day stay, and so do folders with such a file in them. Open files stay. | `respects_age_folders_links_and_open_files` |

@@ -58,11 +58,13 @@ pub struct Ui<'a, A> {
     /// Only this part is visible. Rows outside of it need not be drawn.
     pub visible: Rect,
     pub hits: Vec<Hit<A>>,
+    /// What the buttons without a text are for, also of those that are disabled.
+    pub tips: Vec<(Rect, String)>,
 }
 
 impl<'a, A> Ui<'a, A> {
     pub fn new(p: &'a Painter<'a>, t: &'a Tokens, input: Input, visible: Rect) -> Self {
-        Self { p, t, input, visible, hits: Vec::new() }
+        Self { p, t, input, visible, hits: Vec::new(), tips: Vec::new() }
     }
 
     /// Registers a control. Returns whether the pointer is over it and whether it is pressed.
@@ -87,6 +89,9 @@ impl<'a, A> Ui<'a, A> {
     pub fn button(&mut self, r: Rect, b: Button, action: A) {
         let t = self.t;
         let label = if b.text.is_empty() { b.hint } else { b.text };
+        if b.text.is_empty() && !b.hint.is_empty() {
+            self.tips.push((r, b.hint.into()));
+        }
         let (over, down) =
             if b.disabled { (false, false) } else { self.hit(r, Role::Button, label, b.on.then_some(true), action) };
         let (mut back, mut front) = match b.tone {
@@ -182,7 +187,11 @@ impl<'a, A> Ui<'a, A> {
             let hint = format!("{label} {hint}");
             let style = Button { symbol: Some(symbol), hint: &hint, disabled: action.is_none(), ..Default::default() };
             match action {
-                Some(a) => self.button(button, style, a),
+                Some(a) => {
+                    self.button(button, style, a);
+                    // Plus and minus explain themselves.
+                    self.tips.pop();
+                }
                 None => {
                     self.p.fill(button, radius::CONTROL, self.t.control.alpha(0.5));
                     self.p.symbol(symbol, button, 12.0, Weight::Medium, self.t.control_text.alpha(0.4));

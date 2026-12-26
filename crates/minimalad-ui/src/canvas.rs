@@ -6,10 +6,13 @@ use objc2::{
 use objc2_app_kit::{
     NSAccessibilityButtonRole, NSAccessibilityCheckBoxRole, NSAccessibilityElement, NSAccessibilityGroupRole,
     NSAccessibilityRadioButtonRole, NSAccessibilityRole, NSEvent, NSEventModifierFlags, NSGraphicsContext,
-    NSTrackingArea, NSTrackingAreaOptions, NSView,
+    NSTrackingArea, NSTrackingAreaOptions, NSView, NSWindowSharingType,
 };
 use objc2_foundation::{NSArray, NSCopying, NSNumber, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
-use std::cell::{Cell, RefCell};
+use std::{
+    cell::{Cell, RefCell},
+    ffi::c_void,
+};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
@@ -43,6 +46,10 @@ pub struct Control {
 pub trait Scene {
     fn draw(&self, p: &Painter, size: (f64, f64), visible: Rect, input: Input);
     fn controls(&self) -> Vec<Control>;
+    /// Texts that appear when the pointer rests on a place.
+    fn tips(&self) -> Vec<(Rect, String)> {
+        Vec::new()
+    }
     fn activate(&self, index: usize);
     /// A right click on a control. Returns whether it has a menu.
     fn secondary(&self, _index: usize) -> bool {
@@ -59,6 +66,7 @@ pub struct Ivars {
     hovered: Cell<Option<usize>>,
     start: Cell<Option<NSPoint>>,
     dragged: Cell<bool>,
+    tips: RefCell<Vec<(Rect, String)>>,
 }
 
 define_class!(
@@ -91,14 +99,23 @@ define_class!(
             let size = self.bounds().size;
             let scene = self.ivars().scene.borrow();
             scene.draw(&Painter::new(&ctx), (size.width, size.height), dirty.into(), self.ivars().input.get());
+            let tips = scene.tips();
+            drop(scene);
+            self.set_tips(tips);
+        }
+
+        #[unsafe(method_id(view:stringForToolTip:point:userData:))]
+        fn tip(&self, _view: &NSView, _tag: isize, at: NSPoint, _data: *mut c_void) -> Option<Retained<NSString>> {
+            self.tip_at((at.x, at.y)).map(|t| NSString::from_str(&t))
         }
 
         #[unsafe(method(updateTrackingAreas))]
         fn update_tracking_areas(&self) {
             // SAFETY: the superclass implements this method with the same signature.
             let _: () = unsafe { msg_send![super(self), updateTrackingAreas] };
-            for area in self.trackingAreas() {
-                self.removeTrackingArea(&area);
+            // It follows the size of the view by itself. The other areas belong to the tooltips of AppKit.
+            if self.trackingAreas().iter().any(|a| a.options().contains(NSTrackingAreaOptions::MouseMoved)) {
+                return;
             }
             let options = NSTrackingAreaOptions::MouseEnteredAndExited
                 | NSTrackingAreaOptions::MouseMoved
@@ -272,6 +289,7 @@ impl Canvas {
             hovered: Cell::default(),
             start: Cell::default(),
             dragged: Cell::default(),
+            tips: RefCell::default(),
         });
         // SAFETY: initWithFrame: is the designated initializer of NSView.
         unsafe { msg_send![super(this), initWithFrame: NSRect::from(frame)] }
@@ -286,6 +304,30 @@ impl Canvas {
         if (size.height - height).abs() > 0.5 {
             self.setFrameSize(NSSize { height, ..size });
         }
+    }
+
+    /// The text that appears when the pointer rests there.
+    pub fn tip_at(&self, at: (f64, f64)) -> Option<String> {
+        self.ivars().tips.borrow().iter().rev().find(|t| t.0.contains(at)).map(|t| t.1.clone())
+    }
+
+    /// Only registers them again when something changed. Otherwise a text would vanish with every redraw.
+    ///
+    /// AppKit shows them in a window of its own, which recordings and screenshots would include. So a window that is
+    /// hidden from them, such as the recording controls, has none.
+    fn set_tips(&self, mut tips: Vec<(Rect, String)>) {
+        if self.window().is_none_or(|w| w.sharingType() == NSWindowSharingType::None) {
+            tips.clear();
+        }
+        if *self.ivars().tips.borrow() == tips {
+            return;
+        }
+        self.removeAllToolTips();
+        for (rect, _) in &tips {
+            // SAFETY: the owner is this view, which implements the method and removes its tooltips when it goes away.
+            unsafe { self.addToolTipRect_owner_userData((*rect).into(), self, std::ptr::null_mut()) };
+        }
+        self.ivars().tips.replace(tips);
     }
 
     fn position(&self, event: &NSEvent) -> (f64, f64) {

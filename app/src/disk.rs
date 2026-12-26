@@ -1,4 +1,4 @@
-//! Disk usage: what was scanned, what is shown of it, and moving things to the Trash.
+//! Disk usage: what was scanned, what is shown of it, and moving things to the Trash or deleting them.
 use crate::{
     model::Tab,
     shell::{app, App},
@@ -15,7 +15,7 @@ use minimalad_platform_macos::{
 use minimalad_ui::Rect;
 use std::{
     cell::Cell,
-    collections::{BTreeSet, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering::Relaxed},
@@ -55,6 +55,8 @@ pub enum Act {
     Locate(u32),
     /// One item, or everything that is marked.
     Trash(Option<u32>),
+    /// The same, without the Trash.
+    Erase(Option<u32>),
     Issues,
     FullDiskAccess,
 }
@@ -101,6 +103,8 @@ pub struct State {
     pub cancel: Option<Arc<AtomicBool>>,
     pub progress: Option<Progress>,
     pub removing: bool,
+    /// The next scan keeps the message that is shown, which says why something could not be deleted.
+    pub keep_status: bool,
     pub view: View,
     pub selected: u32,
     pub scope: u32,
@@ -476,7 +480,8 @@ impl App {
                 dialog::copy_text(&self.model.borrow().disk.path(i));
                 self.say(K::DiskPathCopied, "");
             }
-            Act::Trash(item) => self.trash_disk_items(item),
+            Act::Trash(item) => self.remove_disk_items(item, false),
+            Act::Erase(item) => self.remove_disk_items(item, true),
             Act::FullDiskAccess => Permission::FullDiskAccess.open_settings(),
             _ => {}
         }
@@ -604,6 +609,7 @@ impl App {
         let mut m = self.model.borrow_mut();
         (m.disk.cancel, m.disk.progress) = (None, None);
         m.disk.volumes = files::volumes();
+        let kept = std::mem::take(&mut m.disk.keep_status).then(|| m.status.clone());
         match result {
             Err(e) => {
                 m.status = m.lang().tf(K::DiskDeleteFailedFmt, &[e.to_string().into()]);
@@ -625,13 +631,17 @@ impl App {
                 }
             }
         }
+        if let Some(status) = kept {
+            m.status = status;
+        }
         drop(m);
         self.derive_disk();
         self.redraw_all();
     }
 
-    fn trash_disk_items(&self, item: Option<u32>) {
-        const LISTED: usize = 8;
+    /// Asks, then moves items to the Trash or, with `erase`, deletes them for good.
+    fn remove_disk_items(&self, item: Option<u32>, erase: bool) {
+        let listed = if erase { 20 } else { 8 };
         let (items, question, lang) = {
             let m = self.model.borrow();
             if m.disk.is_busy() {
@@ -643,27 +653,40 @@ impl App {
                 return;
             }
             let line = |(_, path, size): &(u32, String, i64)| format!("• {path} ({})", fmt::file_size(*size));
-            let mut lines: Vec<String> = items.iter().take(LISTED).map(line).collect();
-            if items.len() > LISTED {
-                lines.push(format!("• … +{}", items.len() - LISTED));
+            let mut lines: Vec<String> = items.iter().take(listed).map(line).collect();
+            if items.len() > listed {
+                lines.push(format!("• … +{}", items.len() - listed));
             }
             let total = fmt::file_size(items.iter().map(|i| i.2).sum());
             let args = [items.len().into(), total.into(), lines.join("\n").into()];
-            let question = m.lang().tf(K::DiskTrashConfirmFmt, &args);
+            let question = m.lang().tf(if erase { K::DiskPermConfirmFmt } else { K::DiskTrashConfirmFmt }, &args);
             (items, question, m.lang())
         };
-        let buttons = [lang.t(K::DiskTrashAction), lang.t(K::ShotCancel)];
-        if dialog::ask(self.mtm, lang.t(K::DiskTrashConfirmTitle), &question, &buttons, false) != 0 {
+        // What the user agrees to is what is there now, not what may take its place while the question is open.
+        let shown: HashMap<PathBuf, _> =
+            items.iter().map(|i| normalize(&i.1).into()).map(|p: PathBuf| (p.clone(), delete::identity(&p))).collect();
+        let agreed = if erase {
+            let (title, action) = (lang.t(K::DiskPermConfirmTitle), lang.t(K::DiskPermAction));
+            dialog::confirm_destructive(self.mtm, title, &question, action, lang.t(K::ShotCancel))
+        } else {
+            let buttons = [lang.t(K::DiskTrashAction), lang.t(K::ShotCancel)];
+            dialog::ask(self.mtm, lang.t(K::DiskTrashConfirmTitle), &question, &buttons, false) == 0
+        };
+        if !agreed {
             return;
         }
         self.model.borrow_mut().disk.removing = true;
         self.redraw_page();
         std::thread::spawn(move || {
             let paths: Vec<String> = items.iter().map(|i| i.1.clone()).collect();
-            let out = delete::remove_allowed(&paths, &home(), files::move_to_trash);
+            let out = if erase {
+                delete::remove_allowed(&paths, &home(), |p| delete::permanently(p, shown.get(p).copied().flatten()))
+            } else {
+                delete::remove_allowed(&paths, &home(), files::move_to_trash)
+            };
             on_main(move || {
                 let Some(app) = app() else { return };
-                let gone: Vec<_> = items.iter().filter(|i| out.gone.contains(&normalize(&i.1))).collect();
+                let (gone, left): (Vec<_>, Vec<_>) = items.iter().partition(|i| out.gone.contains(&normalize(&i.1)));
                 let size = fmt::file_size(gone.iter().map(|i| i.2).sum());
                 let (count, failed) = (gone.len().to_string(), out.failed.len().to_string());
                 let gone: Vec<u32> = gone.iter().map(|i| i.0).collect();
@@ -674,12 +697,21 @@ impl App {
                     m.disk.volumes = files::volumes();
                     m.status = match out.failed.first() {
                         None => m.lang().tf(K::DiskDeletedFmt, &[count.into(), size.into()]),
-                        Some((_, why)) if gone.is_empty() => m.lang().tf(K::DiskDeleteFailedFmt, &[why.into()]),
+                        Some((_, why)) if gone.is_empty() => {
+                            let why = refusal(why).map_or(why.as_str(), |k| m.lang().t(k));
+                            m.lang().tf(K::DiskDeleteFailedFmt, &[why.into()])
+                        }
                         Some(_) => m.lang().tf(K::DiskDeletePartialFmt, &[count.into(), size.into(), failed.into()]),
                     };
                 }
                 app.derive_disk();
                 app.redraw_all();
+                // A folder that could not be deleted as a whole may have lost a part.
+                let folders: Vec<_> = left.iter().filter(|i| Path::new(&i.1).is_dir()).collect();
+                if erase && !folders.is_empty() {
+                    app.model.borrow_mut().disk.keep_status = true;
+                    app.disk(if let [one] = folders[..] { Act::RescanFolder(one.0) } else { Act::Scan(None) });
+                }
             });
         });
     }
@@ -702,6 +734,7 @@ impl App {
         }
         if !protected && !busy {
             entries.extend([(mark, Act::Mark(i)), (K::DiskMoveToTrash, Act::Trash(Some(i)))]);
+            entries.push((K::DiskDeletePermanently, Act::Erase(Some(i))));
         }
         let titles: Vec<_> = entries.iter().map(|e| Some(lang.t(e.0))).collect();
         if let Some((_, act)) = self.choose(&titles).and_then(|c| entries.into_iter().nth(c)) {
@@ -717,6 +750,15 @@ impl App {
 
     pub(crate) fn on_disk_page(&self) -> bool {
         self.model.borrow().tab == Tab::Disk
+    }
+}
+
+fn refusal(reason: &str) -> Option<K> {
+    match reason {
+        delete::PROTECTED_PATH => Some(K::DiskProtectedHint),
+        delete::CHANGED => Some(K::DiskChanged),
+        delete::HOLDS_VOLUME => Some(K::DiskHoldsVolume),
+        _ => None,
     }
 }
 

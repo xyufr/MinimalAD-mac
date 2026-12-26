@@ -1,4 +1,4 @@
-//! Disk usage: volumes, the tree, large files, a map, file types, and what is marked for the Trash.
+//! Disk usage: volumes, the tree, large files, a map, file types, and what is marked for removal.
 //! The page always fills the window; its lists scroll by themselves and only draw the rows that are visible.
 use super::main_window::GAP;
 use crate::{
@@ -564,6 +564,7 @@ fn details(ui: &mut Ui<Action>, m: &Model, tree: &Tree, r: Rect) {
     let protected = s.is_protected(i);
     let mut buttons = vec![
         ("trash", K::DiskMoveToTrash, Act::Trash(Some(i)), busy || protected),
+        ("trash.slash", K::DiskDeletePermanently, Act::Erase(Some(i)), busy || protected),
         ("doc.on.doc", K::DiskCopyPath, Act::CopyPath(i), false),
         ("magnifyingglass", K::DiskReveal, Act::Reveal(i), false),
     ];
@@ -611,17 +612,24 @@ fn marks(ui: &mut Ui<Action>, m: &Model, r: Rect) {
     ui.p.fill(r, theme::radius::CARD, t.selected);
     let mut c = r.inset(12.0, 7.0);
     let disabled = m.disk.is_busy();
+    let args = [m.disk.marked.len().into(), fmt::file_size(m.disk.marked_size()).into()];
+    let summary = m.lang().tf(K::DiskQueueSummaryFmt, &args);
+    // How much is marked matters more than the label of the second button.
+    let labels = [K::DiskMoveToTrash, K::DiskDeletePermanently, K::DiskQueueClear];
+    let labels: f64 = labels.iter().map(|&k| ui.p.text_width(m.t(k), theme::strong()) + 56.0).sum();
+    let narrow = labels + ui.p.text_width(&summary, theme::strong()) > c.w;
     for (key, symbol, action, tone) in [
         (K::DiskMoveToTrash, Some("trash"), Act::Trash(None), Tone::Primary),
+        (K::DiskDeletePermanently, Some("trash.slash"), Act::Erase(None), Tone::Normal),
         (K::DiskQueueClear, None, Act::ClearMarks, Tone::Normal),
     ] {
-        let style = Button { text: m.t(key), symbol, tone, disabled, ..Default::default() };
-        let w = ui.button_width(&style);
+        let text = if narrow && key == K::DiskDeletePermanently { "" } else { m.t(key) };
+        let style = Button { text, symbol, tone, disabled, hint: m.t(key), ..Default::default() };
+        let w = if text.is_empty() { 30.0 } else { ui.button_width(&style) };
         ui.button(c.take_right(w), style, act(action));
         c.take_right(8.0);
     }
-    let args = [m.disk.marked.len().into(), fmt::file_size(m.disk.marked_size()).into()];
-    ui.p.text(&m.lang().tf(K::DiskQueueSummaryFmt, &args), c, theme::strong(), t.selected_text, 0.0);
+    ui.p.text(&summary, c, theme::strong(), t.selected_text, 0.0);
 }
 
 #[cfg(test)]

@@ -27,8 +27,8 @@ Settings of version 1.0 are read as they are; both versions use the same `config
 
 ## Differences you may notice
 
-- **Removal always goes to the Trash.** Version 1.0 also had "Permanent Delete" in the disk page and emptied categories
-  directly. **Permanent deletion is not in version 1.1**; empty the Trash in Finder instead.
+- **Cleaning up moves files to the Trash**, where version 1.0 deleted them directly. Empty the Trash in Finder.
+- "Delete Permanently" in the disk page was missing in 1.1.0 and is back since 1.1.1.
 - **Startup items of all users** cannot be removed inside the app. It shows the file in Finder, which asks for an
   administrator itself, so MinimalAD never handles a password.
 - The list "other files in this folder" in the file details is replaced by "Show in tree".

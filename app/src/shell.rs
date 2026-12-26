@@ -19,7 +19,7 @@ use minimalad_platform_macos::{
     pooled, process, return_free_memory,
     telemetry::{Collector, Wanted},
 };
-use minimalad_ui::{Canvas, Event, Input, Painter, Rect, Scene, Ui};
+use minimalad_ui::{Canvas, Event, Input, Painter, Rect, Scene, ScrollBar, Ui};
 use objc2::{
     define_class, msg_send,
     rc::Retained,
@@ -80,6 +80,7 @@ struct MainWindow {
     sidebar: Retained<Canvas>,
     page: Retained<Canvas>,
     scroll: Retained<NSScrollView>,
+    scroll_bar: Retained<ScrollBar>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -94,13 +95,14 @@ enum PageKind {
 struct Page {
     kind: PageKind,
     hits: RefCell<Vec<minimalad_ui::Hit<Action>>>,
+    tips: RefCell<Vec<(Rect, String)>>,
     /// Where the floating strip was when a drag began.
     origin: Cell<Option<NSPoint>>,
 }
 
 impl Page {
     fn boxed(kind: PageKind) -> Box<dyn Scene> {
-        Box::new(Self { kind, hits: RefCell::default(), origin: Cell::default() })
+        Box::new(Self { kind, hits: RefCell::default(), tips: RefCell::default(), origin: Cell::default() })
     }
 }
 
@@ -129,6 +131,11 @@ impl Scene for Page {
             diagnostics::frame(start.elapsed().as_secs_f64());
         }
         self.hits.replace(ui.hits);
+        self.tips.replace(ui.tips);
+    }
+
+    fn tips(&self) -> Vec<(Rect, String)> {
+        self.tips.borrow().clone()
     }
 
     fn controls(&self) -> Vec<minimalad_ui::Control> {
@@ -844,6 +851,8 @@ impl App {
         let sidebar = Canvas::new(mtm, Rect::default(), Page::boxed(PageKind::Sidebar));
         let page = Canvas::new(mtm, Rect::default(), Page::boxed(PageKind::Main));
         let scroll = NSScrollView::initWithFrame(NSScrollView::alloc(mtm), NSRect::default());
+        let scroll_bar = ScrollBar::new(mtm, self.model.borrow().tokens());
+        scroll.setVerticalScroller(Some(&scroll_bar));
         scroll.setHasVerticalScroller(true);
         scroll.setAutohidesScrollers(true);
         scroll.setScrollerStyle(NSScrollerStyle::Overlay);
@@ -872,7 +881,7 @@ impl App {
             search.setAction(Some(sel!(fire:)));
         }
         page.addSubview(&search);
-        MainWindow { search, _search_target: target, window, sidebar, page, scroll }
+        MainWindow { search, _search_target: target, window, sidebar, page, scroll, scroll_bar }
     }
 
     fn layout_main(&self) {
@@ -903,8 +912,12 @@ impl App {
                 main.search.setStringValue(ns_string!(""));
             }
         }
-        let dark = self.model.borrow().tokens().dark;
-        main.window.setAppearance(scene::appearance(dark).as_deref());
+        let tokens = self.model.borrow().tokens();
+        main.scroll_bar.set_tokens(tokens);
+        // It shows beside the page, under the scroll bar.
+        let [r, g, b, a] = tokens.window.parts();
+        main.scroll.setBackgroundColor(&NSColor::colorWithSRGBRed_green_blue_alpha(r, g, b, a));
+        main.window.setAppearance(scene::appearance(tokens.dark).as_deref());
     }
 
     fn main_closed(&self) {
@@ -1311,6 +1324,13 @@ pub mod testing {
     pub fn drive(action: Action) {
         if let Some(app) = app() {
             app.run(action);
+        }
+    }
+
+    /// The same for an action that asks something. It runs outside of the main queue, which goes on during the dialog.
+    pub fn drive_dialog(action: Action) {
+        if let Some(app) = app() {
+            app.clone().later(move || app.run(action));
         }
     }
 

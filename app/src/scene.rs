@@ -20,6 +20,7 @@ pub struct Closures<A> {
     event: Box<dyn Fn(Event) -> bool>,
     tokens: Option<&'static Tokens>,
     hits: RefCell<Vec<Hit<A>>>,
+    tips: RefCell<Vec<(Rect, String)>>,
 }
 
 impl<A: Clone + 'static> Closures<A> {
@@ -35,6 +36,7 @@ impl<A: Clone + 'static> Closures<A> {
             event: Box::new(event),
             tokens,
             hits: RefCell::default(),
+            tips: RefCell::default(),
         })
     }
 }
@@ -53,9 +55,13 @@ impl<A: Clone> Scene for Closures<A> {
         let mut ui = Ui::new(p, self.tokens.unwrap_or_else(tokens), input, visible);
         (self.draw)(&mut ui, size, visible);
         self.hits.replace(ui.hits);
+        self.tips.replace(ui.tips);
     }
     fn controls(&self) -> Vec<Control> {
         controls(&self.hits.borrow())
+    }
+    fn tips(&self) -> Vec<(Rect, String)> {
+        self.tips.borrow().clone()
     }
     fn activate(&self, index: usize) {
         let action = self.hits.borrow().get(index).map(|h| h.action.clone());
@@ -148,6 +154,7 @@ pub fn float(panel: &NSPanel) {
     panel.setOpaque(false);
     panel.setBackgroundColor(Some(&NSColor::clearColor()));
     panel.setHasShadow(true);
+    panel.setAllowsToolTipsWhenApplicationIsInactive(true);
     panel.setLevel(NSFloatingWindowLevel);
     panel.setCollectionBehavior(
         NSWindowCollectionBehavior::CanJoinAllSpaces | NSWindowCollectionBehavior::FullScreenAuxiliary,

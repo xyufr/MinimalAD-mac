@@ -2,8 +2,8 @@
 
 | Check | Result |
 |---|---|
-| `cargo test --workspace` | 95 passed, 0 failed |
-| `native_shell` (the real app with its own settings and invisible windows, all pages) | passed |
+| `cargo test --workspace` | 97 passed, 0 failed |
+| `native_shell` (the real app with its own settings and invisible windows, all pages; cancels and confirms a permanent deletion of its own files) | passed |
 | `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --check` | clean |
 | `swift test` of the original | 47 passed |
 | Build for arm64, signature check of the app | passed |
