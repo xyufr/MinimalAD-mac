@@ -183,3 +183,76 @@ fn every_page_in_every_theme_and_language() {
         }
     }
 }
+
+#[test]
+fn disk_multiple_volumes() {
+    use minimalad_platform_macos::files::Volume;
+
+    let mut m = Model::new(AppConfig::fresh());
+    m.apply(&Action::Tab(Tab::Disk));
+    m.disk.volumes = vec![
+        Volume { name: "Macintosh HD".into(), path: "/".into(), total: 494_384_795_648, available: 151_094_795_648 },
+        Volume {
+            name: "Data_HD".into(),
+            path: "/Volumes/Data_HD".into(),
+            total: 999_960_000_000,
+            available: 842_960_000_000,
+        },
+        Volume {
+            name: "Data_SSD".into(),
+            path: "/Volumes/Data_SSD".into(),
+            total: 999_860_000_000,
+            available: 999_196_200_000,
+        },
+    ];
+    for lang in Lang::ALL {
+        let code = ["en", "zh", "fr"][lang as usize];
+        m.apply(&Action::SetTheme(Some(Theme::Sunny)));
+        m.apply(&Action::SetLang(lang));
+        for width in [740.0, 960.0] {
+            let w = width - main_window::SIDEBAR;
+            let mut height = 0.0;
+            Bitmap::draw(1.0, 1.0, 1.0, |p| {
+                let mut ui = Ui::new(p, m.tokens(), Input::default(), Rect::default());
+                height = main_window::page(&mut ui, &m, (w, 1.0));
+            });
+            let mut hits = Vec::new();
+            let b = Bitmap::draw(w, height, 2.0, |p| {
+                let mut ui = Ui::new(p, m.tokens(), Input::default(), Rect::new(0.0, 0.0, w, height));
+                main_window::page(&mut ui, &m, (w, height));
+                hits = ui.hits;
+            });
+            check(&format!("disk-volumes-{code}-{width}"), &hits, (w, height));
+            save(&format!("disk-volumes-{code}-{width}"), &b);
+        }
+    }
+}
+
+#[test]
+fn idle_cleanup_and_startup_pages() {
+    let mut m = Model::new(AppConfig::fresh());
+    m.apply(&Action::SetTheme(Some(Theme::Sunny)));
+    for tab in [Tab::Cleanup, Tab::Startup] {
+        m.apply(&Action::Tab(tab));
+        for lang in Lang::ALL {
+            let code = ["en", "zh", "fr"][lang as usize];
+            m.apply(&Action::SetLang(lang));
+            for width in [740.0, 960.0] {
+                let w = width - main_window::SIDEBAR;
+                let mut height = 0.0;
+                Bitmap::draw(1.0, 1.0, 1.0, |p| {
+                    let mut ui = Ui::new(p, m.tokens(), Input::default(), Rect::default());
+                    height = main_window::page(&mut ui, &m, (w, 1.0));
+                });
+                let mut hits = Vec::new();
+                let b = Bitmap::draw(w, height, 2.0, |p| {
+                    let mut ui = Ui::new(p, m.tokens(), Input::default(), Rect::new(0.0, 0.0, w, height));
+                    main_window::page(&mut ui, &m, (w, height));
+                    hits = ui.hits;
+                });
+                check(&format!("idle-{tab:?}-{code}-{width}"), &hits, (w, height));
+                save(&format!("idle-{tab:?}-{code}-{width}"), &b);
+            }
+        }
+    }
+}

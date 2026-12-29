@@ -14,12 +14,13 @@ pub fn draw(ui: &mut Ui<Action>, m: &Model, w: f64) -> f64 {
     let s = &m.startup;
     let mut r = title(ui, w, m.t(K::StartupTitle), m.t(K::StartupDesc));
     let mut line = r.take_top(28.0);
-    let style = Button {
-        text: m.t(K::StartupRefresh),
-        symbol: Some("arrow.clockwise"),
-        disabled: s.busy,
-        ..Default::default()
+    let (btn_key, btn_symbol, btn_tone) = if s.report.is_none() {
+        (K::DiskScan, "play.fill", Tone::Primary)
+    } else {
+        (K::StartupRefresh, "arrow.clockwise", Tone::Normal)
     };
+    let style =
+        Button { text: m.t(btn_key), symbol: Some(btn_symbol), tone: btn_tone, disabled: s.busy, ..Default::default() };
     let width = ui.button_width(&style);
     ui.button(line.take_right(width), style, Action::Startup(Act::Refresh));
     line.take_right(16.0);
@@ -32,9 +33,23 @@ pub fn draw(ui: &mut Ui<Action>, m: &Model, w: f64) -> f64 {
     }
     r.take_top(8.0);
     let Some(report) = &s.report else {
-        let mut c = ui.card(r.take_top(140.0));
-        c.take_top(40.0);
-        ui.p.text(m.t(K::StartupLoading), c.take_top(20.0), theme::body(), ui.t.text2, 0.5);
+        if s.busy {
+            let mut c = ui.card(r.take_top(140.0));
+            c.take_top(40.0);
+            ui.p.text(m.t(K::StartupLoading), c.take_top(20.0), theme::body(), ui.t.text2, 0.5);
+            return r.y + 20.0;
+        }
+        let mut c = ui.card(r.take_top(180.0));
+        c.take_top(20.0);
+        ui.p.symbol("power.circle", c.take_top(48.0), 36.0, Weight::Regular, ui.t.text3);
+        c.take_top(8.0);
+        ui.p.text(m.t(K::StartupEmptyHint), c.take_top(20.0), theme::body(), ui.t.text2, 0.5);
+        c.take_top(12.0);
+        let style =
+            Button { text: m.t(K::DiskScan), symbol: Some("play.fill"), tone: Tone::Primary, ..Default::default() };
+        let bw = ui.button_width(&style) + 20.0;
+        let row = c.take_top(28.0);
+        ui.button(Rect::new(row.x + (row.w - bw) / 2.0, row.y, bw, 28.0), style, Action::Startup(Act::Refresh));
         return r.y + 20.0;
     };
     let (rows, disabled, apple) = visible(s);

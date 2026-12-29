@@ -23,12 +23,16 @@ pub fn draw(ui: &mut Ui<Action>, m: &Model, w: f64) -> f64 {
     let s = &m.clean;
     let mut r = title(ui, w, m.t(K::CleanupTitle), m.t(K::CleanupDesc));
     let busy = s.cancel.is_some();
+    let scanned = !s.found.is_empty();
     let chosen = s.chosen();
 
     let mut line = r.take_top(30.0);
-    let mut buttons = vec![(K::CleanupClean, "trash", Act::Clean, Tone::Primary, busy || chosen.is_empty())];
+    let clean_tone = if scanned { Tone::Primary } else { Tone::Normal };
+    let mut buttons = vec![(K::CleanupClean, "trash", Act::Clean, clean_tone, busy || chosen.is_empty())];
     if busy {
         buttons.push((K::CleanupCancel, "stop.fill", Act::Stop, Tone::Danger, false));
+    } else if !scanned {
+        buttons.push((K::DiskScan, "play.fill", Act::Scan, Tone::Primary, false));
     } else {
         buttons.push((K::CleanupScan, "magnifyingglass", Act::Scan, Tone::Normal, false));
     }
@@ -41,6 +45,8 @@ pub fn draw(ui: &mut Ui<Action>, m: &Model, w: f64) -> f64 {
     let all = size(s.bytes(&Category::ALL));
     let summary = if busy {
         s.progress.clone()
+    } else if !scanned {
+        m.t(K::CleanupEmptyHint).into()
     } else if s.found.values().all(|f| f.bytes == 0) {
         m.t(K::CleanupNothing).into()
     } else if chosen.is_empty() {

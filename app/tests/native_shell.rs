@@ -239,6 +239,8 @@ fn work() {
     footprint("with the disk page");
     erase();
     run(Action::Tab(Tab::Cleanup));
+    assert!(look(|m| m.clean.cancel.is_none() && m.clean.found.is_empty()), "cleanup is not scanned unasked");
+    run(Action::Clean(cleaning::Act::Scan));
     wait("cleanup scan", || look(|m| m.clean.cancel.is_none() && m.clean.found.len() == 6));
     run(Action::Clean(cleaning::Act::Scan));
     run(Action::Clean(cleaning::Act::Stop));
@@ -246,6 +248,8 @@ fn work() {
 
     footprint("with the cleanup page");
     run(Action::Tab(Tab::Startup));
+    assert!(look(|m| !m.startup.busy && m.startup.report.is_none()), "startup is not scanned unasked");
+    run(Action::Startup(startup_items::Act::Refresh));
     wait("startup items", || look(|m| m.startup.report.is_some() && !m.startup.busy));
     settle();
 

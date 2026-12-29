@@ -11,6 +11,8 @@ use minimalad_ui::{theme, Button, Color, Font, Rect, Role, Tone, Ui, Weight};
 
 pub const ROW: f64 = 24.0;
 pub const MIN_HEIGHT: f64 = 540.0;
+const VOL_ROW: f64 = 28.0;
+const VOL_PAD: f64 = 4.0;
 const SEARCH: f64 = 190.0;
 const PALETTE: [u32; 16] = [
     0x9A7B4F, 0x8A93A5, 0x22B8A6, 0xF2994A, 0xB06CF0, 0xE95F7B, 0x5BB85C, 0xE3B341, 0x3FB6E8, 0xD96BC0, 0x7C83F7,
@@ -56,7 +58,8 @@ fn title_of(tree: &Tree, i: u32) -> String {
 
 pub fn draw(ui: &mut Ui<Action>, m: &Model, (w, h): (f64, f64)) -> f64 {
     let s = &m.disk;
-    let h = h.max(MIN_HEIGHT);
+    let vol_h = volumes_height(s.volumes.len());
+    let h = h.max(MIN_HEIGHT + (vol_h - 46.0).max(0.0));
     let mut r = Rect::new(24.0, 20.0, w - 48.0, h - 36.0);
     let mut line = r.take_top(24.0);
     line.take_right(SEARCH + 12.0);
@@ -64,8 +67,10 @@ pub fn draw(ui: &mut Ui<Action>, m: &Model, (w, h): (f64, f64)) -> f64 {
     r.take_top(10.0);
     toolbar(ui, m, r.take_top(28.0));
     r.take_top(10.0);
-    volumes(ui, m, r.take_top(46.0));
-    r.take_top(10.0);
+    if vol_h > 0.0 {
+        volumes(ui, m, r.take_top(vol_h));
+        r.take_top(10.0);
+    }
 
     let tree = s.tree.as_ref().map(|t| t.read().unwrap());
     let Some(tree) = tree.as_deref() else {
@@ -125,31 +130,68 @@ fn toolbar(ui: &mut Ui<Action>, m: &Model, mut r: Rect) {
     ui.p.text(&s.target, inner, theme::body(), t.text, 0.0);
 }
 
+fn volumes_height(count: usize) -> f64 {
+    if count == 0 {
+        0.0
+    } else {
+        count as f64 * VOL_ROW + VOL_PAD * 2.0 + (count - 1) as f64
+    }
+}
+
 fn volumes(ui: &mut Ui<Action>, m: &Model, r: Rect) {
-    let shown = m.disk.volumes.len().min(((r.w + 10.0) / 230.0) as usize).max(1);
-    let width = ((r.w - (shown - 1) as f64 * 10.0) / shown as f64).min(440.0);
-    for (i, v) in m.disk.volumes.iter().take(shown).enumerate() {
-        let cell = Rect::new(r.x + i as f64 * (width + 10.0), r.y, width, r.h);
-        let t = ui.t;
-        let (over, _) = ui.hit(cell, Role::Button, &v.name, None, act(Act::Scan(Some(v.path.clone()))));
-        ui.p.fill(cell, theme::radius::CARD, t.card);
-        ui.p.border(cell, theme::radius::CARD, 1.0, if over { t.accent } else { t.border });
-        let mut c = cell.inset(12.0, 7.0);
-        let used = v.total - v.available;
-        let share = used as f64 / v.total as f64;
-        let mut line = c.take_top(17.0);
+    let volumes = &m.disk.volumes;
+    if volumes.is_empty() {
+        return;
+    }
+    let t = ui.t;
+    ui.p.fill(r, theme::radius::CARD, t.card);
+    ui.p.border(r, theme::radius::CARD, 1.0, t.border);
+
+    let name_font = theme::strong();
+    let text_font = theme::caption().digits();
+    let labels: Vec<String> = volumes
+        .iter()
+        .map(|v| {
+            let used = (v.total - v.available).max(0);
+            let args = [fmt::file_size(used), fmt::file_size(v.total), fmt::file_size(v.available)].map(Into::into);
+            m.lang().tf(K::DiskVolUsedFmt, &args)
+        })
+        .collect();
+
+    let mut c = r.inset(6.0, VOL_PAD);
+    let inner_w = c.w - 16.0;
+    // Icon (18) + gap (6) + name + gap (10) + usage text + gap (12) + bar.
+    let avail = (inner_w - 46.0).max(0.0);
+    let max_text = labels.iter().map(|s| ui.p.text_width(s, text_font)).fold(0.0, f64::max).ceil() + 2.0;
+    let max_name = volumes.iter().map(|v| ui.p.text_width(&v.name, name_font)).fold(0.0, f64::max).ceil() + 2.0;
+    let text_col = max_text.min((avail - 60.0).max(0.0));
+    let name_cap = (avail - text_col - 60.0).clamp(60.0, 180.0);
+    let name_col = max_name.min(name_cap).min((avail - text_col).max(0.0));
+
+    for (i, (v, text)) in volumes.iter().zip(&labels).enumerate() {
+        if i > 0 {
+            ui.p.rect(c.take_top(1.0).inset(6.0, 0.0), t.border);
+        }
+        let row = c.take_top(VOL_ROW);
+        let (over, _) = ui.hit(row, Role::Button, &v.name, None, act(Act::Scan(Some(v.path.clone()))));
+        if over {
+            ui.p.fill(row.inset(0.0, 1.0), theme::radius::CONTROL, t.control.alpha(0.5));
+        }
+        let mut line = row.inset(8.0, 0.0);
         ui.p.symbol("internaldrive", line.take_left(18.0), 12.0, Weight::Medium, t.text2);
         line.take_left(6.0);
-        let free = [fmt::file_size(used), fmt::file_size(v.total), fmt::file_size(v.available)].map(Into::into);
-        let text = m.lang().tf(K::DiskVolUsedFmt, &free);
-        let name = ui.p.text_width(&v.name, theme::strong()).min(line.w * 0.4);
-        ui.p.text(&v.name, line.take_left(name + 2.0), theme::strong(), t.text, 0.0);
-        line.take_left(8.0);
-        ui.p.text(&text, line, theme::caption(), t.text2, 1.0);
-        c.take_top(7.0);
-        let c = c.take_top(6.0);
-        let level = if share > 0.9 { &m.config.performance.color_critical } else { &m.config.performance.color_low };
-        ui.bar(c, share, t.signal(level));
+        ui.p.text(&v.name, line.take_left(name_col), name_font, t.text, 0.0);
+        line.take_left(10.0);
+        ui.p.text(text, line.take_left(text_col), text_font, t.text2, 0.0);
+        line.take_left(12.0);
+        if line.w >= 16.0 {
+            let used = (v.total - v.available).max(0);
+            let share = if v.total > 0 { used as f64 / v.total as f64 } else { 0.0 };
+            let bar = Rect::new(line.x, line.y + (line.h - 6.0) / 2.0, line.w, 6.0);
+            let level =
+                if share > 0.9 { &m.config.performance.color_critical } else { &m.config.performance.color_low };
+            ui.bar(bar, share, t.signal(level));
+        }
     }
 }
 

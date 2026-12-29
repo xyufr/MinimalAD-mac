@@ -121,13 +121,6 @@ pub fn publisher(i: &Item, lang: Lang) -> String {
 }
 
 impl App {
-    pub(crate) fn startup_opened(&self) {
-        let new = self.model.borrow().startup.report.is_none();
-        if new {
-            self.read_startup();
-        }
-    }
-
     fn startup_item(&self, file: &PathBuf) -> Option<Item> {
         self.model.borrow().startup.report.iter().flat_map(|r| &r.items).find(|i| i.plist == *file).cloned()
     }

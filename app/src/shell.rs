@@ -615,11 +615,8 @@ impl App {
     }
 
     fn tab_shown(&self, tab: Tab) {
-        match tab {
-            Tab::Disk => self.disk_opened(),
-            Tab::Cleanup => self.cleanup_opened(),
-            Tab::Startup => self.startup_opened(),
-            _ => {}
+        if tab == Tab::Disk {
+            self.disk_opened();
         }
         self.redraw_all();
     }

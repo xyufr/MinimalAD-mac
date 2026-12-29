@@ -165,13 +165,6 @@ impl App {
         self.redraw_all();
     }
 
-    pub(crate) fn cleanup_opened(&self) {
-        let new = self.model.borrow().clean.found.is_empty();
-        if new {
-            self.scan_junk(Category::ALL.to_vec());
-        }
-    }
-
     /// Marks the page as busy. Returns `None` when it already is.
     fn begin_cleaning(&self, text: K) -> Option<(Arc<AtomicBool>, Lang)> {
         let mut m = self.model.borrow_mut();

@@ -2,7 +2,8 @@
 # Builds MinimalAD.app: scripts/build.sh [arm64]
 # Releases are for Apple silicon only. x86_64 and universal still build, but are neither tested nor released.
 #
-#   SIGN_IDENTITY  code signing identity; without it the app gets an ad-hoc signature
+#   SIGN_IDENTITY  code signing identity; locally auto-uses a single valid Keychain identity,
+#                  or ad-hoc ("-") when unset in CI or when none/multiple are present
 #   BUNDLE_ID      another bundle identifier, for test builds beside an installed copy
 #   OUT_DIR        where to put it; default target/package
 set -euo pipefail
@@ -56,11 +57,20 @@ set_plist CFBundleIdentifier "${BUNDLE_ID:-com.xyufr.MinimalAD}"
 printf 'APPL????' > "$app/Contents/PkgInfo"
 
 sign=(--force --options runtime --entitlements app/MinimalAD.entitlements)
-if [[ -n "${SIGN_IDENTITY:-}" ]]; then
+if [[ -z "${SIGN_IDENTITY+x}" && -z "${CI:-}" ]]; then
+    # Auto-use a single valid local signing identity so macOS keeps TCC permissions across rebuilds.
+    ids="$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/^ *[0-9]*) [0-9A-F]\{40\} "\(.*\)"$/\1/p' || true)"
+    if [[ -n "$ids" && "$(printf '%s\n' "$ids" | wc -l | tr -d ' ')" == "1" ]]; then
+        SIGN_IDENTITY="$ids"
+    fi
+fi
+if [[ -n "${SIGN_IDENTITY:-}" && "$SIGN_IDENTITY" != "-" ]]; then
     [[ "$SIGN_IDENTITY" == "Developer ID"* ]] && sign+=(--timestamp)
     codesign "${sign[@]}" --sign "$SIGN_IDENTITY" "$app"
+    signed_as="$SIGN_IDENTITY"
 else
     codesign "${sign[@]}" --sign - "$app"
+    signed_as="ad-hoc"
 fi
 codesign --verify --strict --deep "$app"
-echo "==> $app $version ($(lipo -archs "$app/Contents/MacOS/MinimalAD")), $(du -sk "$app" | cut -f1) KB"
+echo "==> $app $version ($(lipo -archs "$app/Contents/MacOS/MinimalAD")), $(du -sk "$app" | cut -f1) KB [$signed_as]"
