@@ -2,7 +2,7 @@ name: Rust
 
 on:
   push:
-    branches: [main, rust-rewrite]
+    branches: [main]
     tags: ['v*', '!v1.0.*'] # 1.0.x is the Swift version: release.yml
   pull_request:
   workflow_dispatch:
